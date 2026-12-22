@@ -1,0 +1,9 @@
+# KiSim is a KiCad plugin, not an installed package: KiCad reads plugin.json and
+# requirements.txt. This file only configures the development tools.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+
+[tool.ruff]
+line-length = 100

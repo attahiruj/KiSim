@@ -1,0 +1,60 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "dev.kisim.kisim",
+  "name": "KiSim",
+  "description": "Interactive circuit simulation inside the KiCad schematic editor",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.9"
+  },
+  "actions": [
+    {
+      "identifier": "run",
+      "name": "KiSim: Start / Stop",
+      "description": "Start the simulation, or stop it if it is running. While running, click a push button to toggle it, or a part or wire to probe it",
+      "show-button": true,
+      "scopes": [
+        "schematic"
+      ],
+      "entrypoint": "actions/toggle.py",
+      "icons-light": [
+        "resources/icons/toggle-24.png",
+        "resources/icons/toggle-48.png"
+      ],
+      "icons-dark": [
+        "resources/icons/toggle-dark-24.png",
+        "resources/icons/toggle-dark-48.png"
+      ]
+    },
+    {
+      "identifier": "start",
+      "name": "KiSim: Start",
+      "description": "Simulate this schematic. Click a push button to toggle it",
+      "show-button": false,
+      "scopes": [
+        "schematic"
+      ],
+      "entrypoint": "actions/start.py"
+    },
+    {
+      "identifier": "stop",
+      "name": "KiSim: Stop",
+      "description": "Stop the simulation and restore the schematic",
+      "show-button": false,
+      "scopes": [
+        "schematic"
+      ],
+      "entrypoint": "actions/stop.py"
+    },
+    {
+      "identifier": "list-parts",
+      "name": "KiSim: List parts",
+      "description": "List the KiSim parts, their fields and nets (read-only)",
+      "show-button": false,
+      "scopes": [
+        "schematic"
+      ],
+      "entrypoint": "actions/list_parts.py"
+    }
+  ]
+}

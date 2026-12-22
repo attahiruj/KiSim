@@ -1,0 +1,541 @@
+"""Start, stop and the main loop."""
+
+from __future__ import annotations
+
+import dataclasses
+import signal
+import sys
+import time
+import uuid as uuid_module
+from pathlib import Path
+
+from kipy.errors import ApiError, ConnectionError
+
+from kisim.circuit import convert, model, units
+from kisim.engine import Engine, EngineError
+from kisim.engine.ngspice import initial_inputs
+from kisim.engine.transient import TransientEngine, step_for
+from kisim.kicad import link
+from kisim.kicad.view import View, drop_leftover_commit
+from kisim.scope import channels as scope_channels
+from kisim.scope import settings as scope_settings
+from kisim.scope.analysis import DIVISIONS_X
+from kisim.session import run_settings, state
+from kisim.ui.entry import ValueEntry
+from kisim.ui.panel import Panel
+from kisim.ui.scope import ScopeWindow
+from kisim.ui.taps import NEAR, Mouse, Taps
+
+TICK = 0.05  # seconds between checks for a click
+QUICK_TICK = 0.008  # the same just after a mouse click, and while a button is being tapped
+QUICK_FOR = 0.1  # seconds of quick ticks after a click: KiCad needs a moment to select
+BODY = "body"  # what is being tapped, when it is a part itself rather than its buttons
+RIGHT_CLICK = 0.5  # seconds after a right click in which a selection is taken to be its doing
+AFTER_MENU = 0.3  # seconds for KiCad to act on a click in its menu, such as by opening a window
+GIVE_UP_AFTER = 10.0  # seconds without an answer before deciding KiCad has closed
+REDRAW_EVERY = 0.2  # seconds between redraws of changing parts while running over time
+STEPS_PER_SCREEN = 500  # at least, across a scope's screen
+SHORTEST_HISTORY = 0.01  # seconds of recording kept at least
+READY = "Ready: press \u25b6 to start"  # shown while a run started paused waits
+
+
+class App:
+    def __init__(self, schematic):
+        self._schematic = schematic
+        self._file = link.schematic_path(schematic)
+        self.state_path = self._file.with_suffix(".kisim.json")
+
+        snapshot = link.read(schematic)
+        additions = convert.missing_fields(snapshot.parts)
+        if additions:
+            # Check the whole circuit first, so a schematic that still cannot run is not touched
+            model.build(_with_fields(snapshot.parts, additions))
+            drop_leftover_commit(schematic)  # a crashed KiSim's commit would block this one
+            link.add_fields(schematic, additions)
+            snapshot = link.read(schematic)
+        self._circuit = model.build(snapshot.parts)
+        self._nets = snapshot.nets
+        self._components = {component.uuid: component for component in self._circuit.components}
+        self._scope_parts = [c for c in self._circuit.components if c.kind.captures]
+        # Each scope's channels: its wired inputs, or else the probes on the schematic
+        self._scope_sources = {}
+        watch: list[str] = []
+        for scope in self._scope_parts:
+            found, left_out = scope_channels.sources(scope, self._circuit)
+            self._scope_sources[scope.uuid] = found
+            watch += [net for net in scope_channels.watched(found) if net not in watch]
+            if left_out:
+                print(
+                    f"KiSim: {scope.reference} shows the first {scope_channels.MAX_CHANNELS}"
+                    f" probes; {left_out} more are not shown",
+                    file=sys.stderr,
+                )
+        self._scope_settings = {
+            c.uuid: scope_settings.load(self._scope_key(c)) for c in self._scope_parts
+        }
+        self._run_settings = run_settings.load(str(self._file))
+        if self._circuit.timed:
+            self._engine = TransientEngine(
+                self._circuit, self._chosen_step(), self._run_settings.engine_speed, watch=watch
+            )
+        else:
+            self._engine = Engine(self._circuit)
+        self._scopes: dict[str, ScopeWindow] = {}
+        self._failure = ""  # why a run over time stopped, shown in the panel
+        self._redrawn_at = 0.0
+        # The state of each part that takes clicks, such as whether a button is pressed
+        self._inputs = initial_inputs(self._circuit.components)
+        self._parts: dict[str, dict] = {}
+        self._voltages: dict[str, float] = {}
+        self._probed: str | None = None  # UUID of the part or wire last clicked to probe it
+        self._solve()
+
+        self._view = View(schematic, self._circuit.components)
+        self._session = str(uuid_module.uuid4())
+        self._saved_at = 0
+        self._stopping = False
+        self._restarting = False  # the panel's Restart was clicked
+        self._ready = False  # started paused, and not yet played
+        self._mouse = Mouse()
+        self._taps: Taps | None = None  # while a part or one of its buttons is being tapped
+        # That part's UUID, and what of it: BODY, or -1 or 1 for a button, or 0 for its value
+        self._tapped: tuple[str, int | str] | None = None
+        self._right_until = 0.0
+        self._left_alone: str | None = None  # selected by a right click, for KiCad's menu
+        self._right_at = (0, 0)  # where on the screen that was
+        self._left_since: tuple[float, bool] | None = None  # see _after_menu()
+        self._root = None  # the panel's Tk root, once there is one
+        self._entry: ValueEntry | None = None  # where a part's value is being typed
+        self._quick_until = 0.0
+
+    def run(self) -> None:
+        """Simulate until stopped or until KiCad closes."""
+        for name in ("SIGINT", "SIGTERM"):
+            signal.signal(getattr(signal, name), lambda *_: setattr(self, "_stopping", True))
+
+        self._patiently(lambda: self._view.start(self._parts))
+        self._saved_at = _modified_time(self._file)
+        self._write_state(running=True)
+        if self._run_settings.start_paused:
+            self._wait_for_play()
+        panel = Panel(
+            on_pause=lambda: state.toggle_pause(self.state_path),
+            on_stop=lambda: state.request_stop(self.state_path),
+            on_restart=lambda: setattr(self, "_restarting", True),
+            settings=self._run_settings,
+            on_settings=self._settings_changed,
+            timed=self._circuit.timed,
+            current_step=lambda: self._engine.max_step if self._circuit.timed else 0.0,
+        )
+        self._root = panel.root
+        if self._circuit.timed:
+            # ngspice's thread needs Python for every step; let it in often
+            sys.setswitchinterval(0.0005)
+            self._open_scopes(panel.root)
+            self._engine.start()
+            if self._ready:
+                self._engine.pause()  # at once, rather than at the first tick
+        try:
+            while not self._stopping and not state.should_stop(self.state_path, self._session):
+                if self._restarting:
+                    self._patiently(self.restart)
+                self._patiently(self._tick, tries=1)
+                now = time.monotonic()
+                for scope in self._scopes.values():
+                    scope.update(now)
+                paused = state.is_paused(self.state_path)
+                if self._ready and not paused:
+                    self._ready = False  # played
+                reading = self._failure or self.probe_reading() or (READY if self._ready else "")
+                panel.update(paused, reading)
+                self._wait()
+            self._close_scopes()
+            panel.close()
+            if self._is_replaced():
+                return  # the newer KiSim has already cleaned up
+            self._patiently(self._finish)
+        except ConnectionError:
+            pass  # KiCad closed, and took the unsaved live values with it
+        finally:
+            self._close_scopes()
+            self._mouse.close()
+            if self._taps is not None:
+                self._taps.close()
+            if self._circuit.timed:
+                self._engine.stop()
+            panel.close()
+            if not self._is_replaced():
+                self._write_state(running=False)
+
+    def _tick(self) -> None:
+        paused = state.is_paused(self.state_path)
+        if self._circuit.timed:
+            self._follow_pause(paused)
+        if self._taps is not None:
+            self._follow_taps(paused)
+        clicked = link.selected(self._schematic)
+        if clicked in self._components or clicked in self._nets:
+            self._probed = clicked  # probing only reads, so it works while paused too
+        if clicked != self._left_alone:
+            by_menu = clicked in self._components and time.monotonic() < self._right_until
+            self._left_alone = clicked if by_menu else None
+            self._left_since = None
+        elif clicked is not None:
+            clicked = self._after_menu(clicked)
+        body = clicked in self._components and clicked != self._left_alone
+        if body:
+            # Clear the selection, so that clicking the same part again registers, and so that a
+            # double click finds nothing to open the Properties of
+            self._schematic.clear_selection()
+            self._protect(clicked, BODY)
+        if body and clicked in self._scopes:
+            self._scopes[clicked].show()
+        control = self._view.control(clicked)
+        if control is not None:
+            # One of an adjustable part's buttons, or its setting, which probes it
+            uuid, steps = control
+            self._schematic.clear_selection()  # so that clicking it again registers
+            self._protect(uuid, steps)
+            self._probed = uuid
+            if not paused:
+                self._adjust(uuid, steps)
+        elif body and self._takes_clicks(clicked) and not paused:
+            self._click(clicked)
+        elif self._circuit.timed and not paused and not self._failure:
+            self._solve()  # values change by themselves over time
+        if self._circuit.timed:
+            self._engine.capture.keep = max(
+                [scope.history() for scope in self._scopes.values()] + [SHORTEST_HISTORY]
+            )
+            now = time.monotonic()
+            if now - self._redrawn_at < REDRAW_EVERY:
+                return  # redrawing parts costs KiCad time; a few times a second is plenty
+            self._redrawn_at = now
+        for uuid, values in self._parts.items():
+            self._view.show(uuid, values)
+        if self._was_saved():
+            self._clean_saved_file()
+
+    def _after_menu(self, uuid: str) -> str | None:
+        """What to take as clicked while `uuid` is still selected from a right click. KiCad keeps
+        it selected once its menu has closed, so a left click on it changes nothing there: only
+        the mouse shows it. A click where the right click was is one on the part. One elsewhere
+        may have been in the menu or beside it, so it only ends the selection."""
+        if self._left_since is None or time.monotonic() - self._left_since[0] < AFTER_MENU:
+            return uuid
+        on_part = self._left_since[1]
+        self._left_alone = self._left_since = None
+        if on_part:
+            return uuid
+        self._schematic.clear_selection()
+        return None
+
+    def _protect(self, uuid: str, what: int | str) -> None:
+        """A part or one of its buttons was clicked: make it unclickable for KiCad, so that a
+        second click does not open an editor, and count further taps here instead."""
+        # First of all, as the second click may be on its way
+        if what == BODY:
+            self._view.lock(uuid)
+        else:
+            self._view.shield(uuid)
+        before, self._tapped = self._tapped, (uuid, what)
+        if self._taps is not None:
+            self._taps.close()
+            if (before[0], before[1] == BODY) != (uuid, what == BODY):
+                self._release(*before)
+        self._taps = Taps()
+        if self._entry is not None:
+            self._entry.close()
+            self._entry = None
+
+    def _release(self, uuid: str, what: int | str) -> None:
+        """Let KiCad have clicks on a part or its buttons again."""
+        if what == BODY:
+            self._view.unlock(uuid)
+        else:
+            self._view.unshield(uuid)
+
+    def _takes_clicks(self, uuid: str) -> bool:
+        return uuid in self._inputs and self._components[uuid].kind.clickable
+
+    def _click(self, uuid: str, times: int = 1) -> None:
+        """Click a part, such as a switch, as many `times`."""
+        for _ in range(times):
+            self._inputs[uuid] = self._components[uuid].kind.click(self._inputs[uuid])
+        self._changed(uuid)
+
+    def _follow_taps(self, paused: bool) -> None:
+        """Do what is being tapped once more for each further tap: click the part, or step its
+        value. When the taps are over, KiCad gets its clicks again."""
+        uuid, steps = self._tapped
+        over = self._taps.over  # before taking, so that no last tap is missed
+        count = self._taps.take()
+        if count and not paused:
+            if steps == BODY:
+                if self._takes_clicks(uuid):
+                    self._click(uuid, count)
+            elif steps:
+                self._adjust(uuid, steps * count)
+            elif self._entry is None or not self._entry.open:
+                self._edit(uuid)  # a double click on the value
+        if over:
+            self._release(uuid, steps)
+            self._taps = self._tapped = None
+
+    def _adjust(self, uuid: str, steps: int) -> None:
+        """Step an adjustable part's setting, and show it at once, even between redraws."""
+        if not steps:
+            return
+        component = self._components[uuid]
+        self._inputs[uuid] = component.kind.adjust(self._inputs[uuid], steps, component.params)
+        self._changed(uuid)
+        self._view.show(uuid, self._parts[uuid])
+
+    def _edit(self, uuid: str) -> None:
+        """Let an adjustable part's setting be typed, in a small window at the pointer."""
+        if self._root is None:
+            return
+        component = self._components[uuid]
+        mouse = self._mouse.read()
+        self._entry = ValueEntry(
+            self._root, f"{component.reference}: new value",
+            component.kind.setting(self._inputs[uuid], component.params),
+            lambda text: self._typed(uuid, text), at=mouse[:2] if mouse else None,
+        )  # fmt: skip
+
+    def _typed(self, uuid: str, text: str) -> None:
+        """Set a part's setting to what was typed. Raises ValueError if that cannot be."""
+        component = self._components[uuid]
+        self._inputs[uuid] = component.kind.typed(text, self._inputs[uuid], component.params)
+        self._changed(uuid)  # the next tick shows it
+
+    def _wait(self) -> None:
+        """Sleep until the next tick, which comes sooner after a mouse click."""
+        end = time.monotonic() + (QUICK_TICK if self._taps is not None else TICK)
+        while (now := time.monotonic()) < end:
+            state = self._mouse.read()
+            if state is not None and self._mouse.right:
+                self._right_until, self._right_at = now + RIGHT_CLICK, state[:2]
+            if state is not None and state[2]:
+                if self._left_alone is not None:
+                    apart = max(abs(a - b) for a, b in zip(state[:2], self._right_at))
+                    self._left_since = (now, apart <= NEAR)
+                self._quick_until = now + QUICK_FOR  # counts from when the button comes up
+            elif now < self._quick_until:
+                end = min(end, now + QUICK_TICK)
+                time.sleep(QUICK_TICK)
+                return
+            time.sleep(min(QUICK_TICK, max(end - now, 0)))
+
+    def _changed(self, uuid: str) -> None:
+        """Put a part's new input into the simulation, and show the result."""
+        self._engine.set_input(uuid, self._inputs[uuid])
+        self._solve()
+        self._write_state(running=True)
+
+    def restart(self) -> None:
+        """Start the simulation again, as if Start had just been clicked: from time 0, with every
+        part that takes clicks as it starts, such as switches open and fuses whole, and running
+        even if it was paused, unless the settings say to start paused. Scopes stay open, with
+        their settings."""
+        self._restarting = False
+        if self._run_settings.start_paused:
+            self._wait_for_play()
+        elif state.is_paused(self.state_path):
+            state.toggle_pause(self.state_path)
+        self._engine.reset()
+        if self._ready and self._circuit.timed:
+            self._engine.pause()
+        self._inputs = initial_inputs(self._circuit.components)
+        self._failure = ""
+        self._solve()
+        for uuid, values in self._parts.items():
+            self._view.show(uuid, values)
+        self._write_state(running=True)
+
+    def probe_reading(self) -> str:
+        """What the part or wire last clicked measures, such as "R1: 2.98 V  9.03 mA"."""
+        if self._probed in self._components:
+            component = self._components[self._probed]
+            values = self._parts.get(self._probed, {})
+            return f"{component.reference}: {units.reading(values, 'vi')}"
+        net = self._nets.get(self._probed)
+        if net is None:
+            return ""
+        if net not in self._voltages:
+            return f"{net}: not simulated"
+        return f"{net}: {units.si(self._voltages[net], 'V')}"
+
+    def _wait_for_play(self) -> None:
+        """Pause, to wait for the play button, as the settings ask a fresh start to."""
+        if not state.is_paused(self.state_path):
+            state.toggle_pause(self.state_path)
+        self._ready = True
+
+    def _settings_changed(self, name: str) -> None:
+        """The floater changed a run setting: keep it, and put it into the running simulation.
+        A new speed applies at once; a new step restarts from 0 s, keeping the inputs."""
+        run_settings.save(str(self._file), self._run_settings)
+        if not self._circuit.timed:
+            return
+        if name == "speed":
+            self._engine.set_speed(self._run_settings.engine_speed)
+        elif name == "step":
+            self._engine.restart(self._chosen_step())
+            self._failure = ""
+
+    def _chosen_step(self) -> float:
+        """The largest step: as set in the floater, or else small enough for the circuit and
+        for every scope's time base."""
+        if self._run_settings.step:
+            return self._run_settings.step
+        finest = min(
+            (
+                s.time_per_div * DIVISIONS_X / STEPS_PER_SCREEN
+                for s in self._scope_settings.values()
+            ),
+            default=None,
+        )
+        return step_for(self._circuit, finest)
+
+    # --- Running over time
+
+    def _scope_key(self, component) -> str:
+        return f"{self._file}#{component.reference}"
+
+    def _open_scopes(self, root) -> None:
+        engine = self._engine
+        for component in self._scope_parts:
+            sources = self._scope_sources[component.uuid]
+            settings = self._scope_settings[component.uuid]
+            what = "inputs" if component.nets else "probes"
+
+            def changed(settings, component=component):
+                scope_settings.save(self._scope_key(component), settings)
+                if not settings.running:
+                    return  # a held screen zooms what was recorded; no need for smaller steps
+                if engine.ensure_step(settings.time_per_div * DIVISIONS_X / STEPS_PER_SCREEN):
+                    print(
+                        f"KiSim: restarted the simulation with smaller steps for"
+                        f" {component.reference}'s time base",
+                        file=sys.stderr,
+                    )
+
+            self._scopes[component.uuid] = ScopeWindow(
+                root,
+                f"{component.reference} — KiSim oscilloscope ({what})",
+                sources,
+                settings,
+                record=lambda since: engine.capture.record(since),
+                clock=lambda: engine.time,
+                status=self._time_status,
+                on_change=changed,
+                probes=not component.nets,
+            )
+
+    def _close_scopes(self) -> None:
+        for scope in self._scopes.values():
+            scope.close()
+        self._scopes = {}
+
+    def _follow_pause(self, paused: bool) -> None:
+        if paused and not self._engine.paused:
+            self._engine.pause()
+        elif not paused and self._engine.paused:
+            self._engine.resume()
+
+    def _time_status(self) -> str:
+        engine = self._engine
+        text = f"t = {units.si(engine.time, 's')}"
+        if self._failure:
+            return f"{text}   stopped"
+        if engine.paused:
+            return f"{text}   paused"
+        rate = engine.rate()
+        if rate is not None:
+            text += f"   {rate:.2g}× real time"
+        return f"{text}\nsteps up to {units.si(engine.max_step, 's')}"
+
+    def _finish(self) -> None:
+        self._view.stop()
+        if self._was_saved() and not self._schematic.is_document_modified():
+            self._schematic.save()
+
+    def _solve(self) -> None:
+        try:
+            self._engine.step()
+        except EngineError as error:
+            if not self._circuit.timed:
+                raise
+            # Keep the run, so that Stop still restores the schematic, and say why it stopped
+            self._failure = f"Simulation stopped: {str(error).splitlines()[0]}"
+            print(f"KiSim: {error}", file=sys.stderr)
+            return
+        self._inputs.update(self._engine.inputs())  # parts such as fuses change by themselves
+        self._parts = {uuid: dict(values) for uuid, values in self._engine.read().items()}
+        self._voltages = dict(self._engine.voltages())
+        for uuid, value in self._inputs.items():
+            self._parts[uuid]["input"] = value
+
+    def _was_saved(self) -> bool:
+        return _modified_time(self._file) != self._saved_at
+
+    def _clean_saved_file(self) -> None:
+        """The user saved during the run, so the file holds live values. Save it again without.
+
+        If they have edited the schematic since, saving would be their decision, so wait for
+        their next save. That one, or stopping, cleans the file.
+        """
+        if self._schematic.is_document_modified():
+            return
+        self._view.stop()
+        self._schematic.save()
+        self._saved_at = _modified_time(self._file)
+        self._view.start(self._parts)
+
+    def _write_state(self, running: bool) -> None:
+        try:
+            # Keep a pause that the Pause button set since the last write
+            paused = running and state.is_paused(self.state_path)
+            state.write(self.state_path, self._session, running, self._parts, paused)
+        except OSError:
+            pass  # a read-only project can still be simulated
+
+    def _is_replaced(self) -> bool:
+        data = state.read(self.state_path)
+        return data is not None and data.get("session") != self._session
+
+    def _patiently(self, action, tries: int = 0) -> None:
+        """Run an action, waiting while KiCad is busy. With `tries`, give up quietly instead."""
+        attempt, silent_since = 0, None
+        while True:
+            attempt += 1
+            try:
+                return action()
+            except ApiError as error:
+                if not link.is_busy(error):
+                    raise
+                silent_since = None
+                if tries and attempt >= tries:
+                    return
+            except ConnectionError:
+                silent_since = silent_since or time.monotonic()
+                if time.monotonic() - silent_since > GIVE_UP_AFTER:
+                    raise
+            time.sleep(TICK)
+
+
+def _with_fields(parts, additions: dict[str, dict[str, str]]):
+    return [
+        dataclasses.replace(part, fields={**part.fields, **additions[part.uuid]})
+        if part.uuid in additions
+        else part
+        for part in parts
+    ]
+
+
+def _modified_time(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0

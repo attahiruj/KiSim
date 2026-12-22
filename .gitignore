@@ -1,0 +1,27 @@
+# KiSim live state
+*.kisim.json
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# KiCad
+*-backups/
+.history/
+*.kicad_prl
+*.lck
+*.bak
+~*
+fp-info-cache
+
+# Packages built by tools/package.py
+dist/
+
+# Working notes, kept out of the repository
+notes/
+
+# Editors
+.vscode/
+.idea/

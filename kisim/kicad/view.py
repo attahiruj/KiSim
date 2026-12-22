@@ -1,0 +1,338 @@
+"""Show library parts' own drawings and live readouts on the canvas, without leaving a trace.
+
+While a run is active, every simulated symbol whose kind has a drawing (see kisim.library) gets
+that drawing in place of its own, such as an LED that glows or a button that shows whether it is
+pressed. A part with a readout keeps its drawing and gains the live values beside it. An
+adjustable part, such as a source or a potentiometer, gains − and + buttons with its setting
+between them: fields of its own, which control() recognises when one is clicked. The user's pins,
+fields and value stay untouched, and symbols excluded from simulation are never looked at.
+
+All changes are made inside one commit that is never pushed. Dropping it restores the original
+symbols and adds nothing to the undo history. The commit belongs to the client name used in
+link.connect(), so a new KiSim can drop one left behind by a crashed KiSim.
+
+KiCad finds what a click hit in an index of the items' outlines, and brings that up to date only
+when a commit is pushed or dropped. Buttons added within the open commit would therefore not take
+clicks until something else, such as the Properties dialog, updated their symbol. So Start opens
+a second commit, as a second client, on the symbols with buttons, and drops it at once: KiCad
+puts them back as they were, buttons included, and indexes them. The second commit must always
+be dropped before the first, or dropping it would bring the buttons back.
+
+The same index is how a double click on a button is kept from opening its field's editor: after
+a click, shield() has KiCad index the part without its buttons and fields, then puts them back
+unindexed, so they show but take no clicks. unshield() makes them clickable again. A double click
+on the part itself is kept from opening its Properties by lock(), as KiCad selects nothing on a
+locked part, though it still selects its fields.
+
+If KiSim's commit is lost, its later changes land in the document as ordinary edits. Stop
+therefore does not rely on the commit alone: it puts back each symbol's definition as it was at
+Start, and removes KiSim's button fields from every symbol on the sheet, wherever they came from.
+"""
+
+from __future__ import annotations
+
+from kipy.common_types import Commit
+from kipy.errors import ApiError
+from kipy.proto.common import ApiStatusCode
+from kipy.proto.common.types import KIID
+from kipy.proto.common.types.base_types_pb2 import LockedState
+from kipy.schematic import Schematic
+from kipy.schematic_types import SchematicSymbol, SchematicSymbolInstance
+
+from kisim.circuit import units
+from kisim.circuit.model import Component
+from kisim.kicad import link, symbols
+
+
+class View:
+    def __init__(self, schematic: Schematic, components: list[Component]):
+        """Draws the `components` whose kind has a drawing, and those with a readout."""
+        self._schematic = schematic
+        self._components = {
+            c.uuid: c for c in components if c.kind.body_mm > 0 or c.probe or c.kind.adjustable
+        }
+        self._drawn = list(self._components)  # UUIDs of the symbols KiSim draws on
+        self._shown: dict[str, dict] = {}  # drawn symbol's UUID to the values on the canvas
+        self._originals: dict[str, SchematicSymbol] = {}  # each definition as it was at Start
+        self._commit = None
+        # The symbols as the user left them, once Stop has dropped the commit and until it is done
+        self._edited: dict[str, SchematicSymbolInstance] | None = None
+        self._second = None  # the second commit, if KiCad was too busy to drop it at once
+        self._touched: list[str] = []  # UUIDs of other symbols changed in the commit, by lock()
+        self._locked: set[str] = set()
+        self._bare: list[SchematicSymbolInstance] = []  # as they were, while shield() bares them
+
+    def start(self, initial: dict[str, dict] | None = None) -> None:
+        """Clean up after an earlier run if needed, then swap in KiSim's drawings."""
+        drop_leftover_commit(self._schematic)
+        self._second = None
+        self._bare = []
+        self._touched, self._locked = [], set()
+        self._shown = {}
+        initial = initial or {}
+        self._commit = self._schematic.begin_commit()
+        try:
+            changed = []
+            for symbol in self._fetch(self._drawn):
+                uuid = symbol.id.value
+                original = SchematicSymbol()
+                original.proto.CopyFrom(symbol.definition.proto)
+                self._originals[uuid] = original
+                values = initial.get(uuid, {})
+                if not self._dress(symbol, values):
+                    continue
+                changed.append(symbol)
+                self._shown[uuid] = self._wanted(uuid, values)
+            if changed:
+                self._schematic.update_items(changed)
+            self._make_clickable()
+        except Exception:
+            self._drop_second()
+            self._schematic.drop_commit(self._commit)
+            self._commit = None
+            self._shown = {}
+            raise
+
+    def _make_clickable(self) -> None:
+        """Have KiCad index the symbols with buttons, so that the buttons take clicks. See the
+        module's docstring."""
+        adjustable = [u for u in self._shown if self._components[u].kind.adjustable]
+        self._index(self._fetch(adjustable))
+
+    def _index(self, symbols_as_they_are: list[SchematicSymbolInstance]) -> None:
+        """Have KiCad index these symbols as they are now, which it does on dropping a commit."""
+        if not symbols_as_they_are:
+            return
+        with link.second_client(self._schematic):
+            self._second = self._schematic.begin_commit()
+            self._schematic.update_items(symbols_as_they_are)
+        self._drop_second()
+
+    def shield(self, uuid: str) -> None:
+        """Keep showing the part's buttons, but let no click reach them, until unshield()."""
+        self._finish_shield()
+        dressed = self._fetch([uuid])
+        bare = self._fetch([uuid])
+        if not bare or uuid not in self._originals:
+            return
+        for symbol in bare:
+            symbols.without_controls(symbol.proto)
+            symbol.definition = self._originals[uuid]
+            symbols.hide_fields(symbol.proto)  # the outline KiCad indexes spans them
+        self._bare = dressed
+        self._schematic.update_items(bare)  # from here on, a click finds no button
+        self._index(bare)
+        self._finish_shield()
+
+    def _finish_shield(self) -> None:
+        """Put back what shield() took off, if KiCad was too busy to at the time."""
+        self._drop_second()
+        if self._bare:
+            self._schematic.update_items(self._bare)
+            self._bare = []
+
+    def unshield(self, uuid: str) -> None:
+        self._finish_shield()
+        self._index(self._fetch([uuid]))
+
+    def _drop_second(self) -> None:
+        if self._second is None:
+            return
+        try:
+            with link.second_client(self._schematic):
+                self._schematic.drop_commit(self._second)
+        except ApiError as error:
+            if link.is_busy(error):
+                raise  # it must go before the first one; try again once KiCad is free
+        self._second = None
+
+    def lock(self, uuid: str) -> None:
+        """Keep clicks from reaching the part itself, until unlock()."""
+        for symbol in self._fetch([uuid]):
+            if symbol.proto.locked == LockedState.LS_LOCKED:
+                return  # the user's own lock stays
+            if uuid not in self._drawn and uuid not in self._touched:
+                self._touched.append(uuid)
+            symbol.proto.locked = LockedState.LS_LOCKED
+            self._schematic.update_items([symbol])
+            self._locked.add(uuid)
+
+    def unlock(self, uuid: str) -> None:
+        if uuid not in self._locked:
+            return
+        for symbol in self._fetch([uuid]):
+            symbol.proto.locked = LockedState.LS_UNLOCKED
+            self._schematic.update_items([symbol])
+        self._locked.discard(uuid)
+
+    def show(self, uuid: str, values: dict) -> None:
+        """Show `values`, as read from the engine, on one symbol.
+
+        Does nothing if they are already shown, so it is cheap to call often. If KiCad is
+        busy it raises, and the next call tries again.
+        """
+        if uuid not in self._drawn:
+            return
+        self._finish_shield()
+        wanted = self._wanted(uuid, values)
+        if self._shown.get(uuid) == wanted:
+            return
+
+        # Fetch the symbol again each time, because the user may have moved or deleted it
+        items = self._fetch([uuid])
+        if not items:
+            return  # deleted during the run; show it again if they undo that
+        if not self._dress(items[0], values):
+            return
+        self._schematic.update_items(items)
+        self._shown[uuid] = wanted
+
+    def stop(self) -> None:
+        """Restore the schematic, keeping anything the user did to the symbols. If KiCad is busy
+        it raises, and calling it again carries on."""
+        if self._commit is not None:
+            self._drop()
+        if self._edited is not None:
+            self._restore(self._edited)
+            self._edited = None
+
+    def _drop(self) -> None:
+        """Drop the commit, having kept what the user did to its symbols, which that undoes."""
+        self._finish_shield()
+        for uuid in list(self._locked):
+            self.unlock(uuid)
+        uuids = self._drawn + self._touched
+        edited = {symbol.id.value: symbol for symbol in self._fetch(uuids)}
+        try:
+            self._schematic.drop_commit(self._commit)
+        except ApiError as error:
+            if link.is_busy(error):
+                raise  # try again once KiCad is free
+            # It is gone already, so KiSim's changes may now be in the document;
+            # what follows takes them out
+        self._edited = edited
+        self._commit = None
+        self._shown = {}
+
+    def _restore(self, edited: dict[str, SchematicSymbolInstance]) -> None:
+        """Put back what the user did to the symbols, and take out anything left of KiSim's."""
+        uuids = self._drawn + self._touched
+        restored = {symbol.id.value: symbol for symbol in self._fetch(uuids)}
+        changed = []
+        for uuid, original in restored.items():
+            mine = edited.get(uuid)
+            if mine is None:
+                continue
+            definition = self._originals.get(uuid, original.definition)
+            symbol = _restored(mine, definition)
+            if symbol.proto != original.proto:
+                changed.append(symbol)
+        deleted = [symbol for uuid, symbol in restored.items() if uuid not in edited]
+        if changed:
+            self._schematic.update_items(changed)
+        if deleted:
+            self._schematic.remove_items(deleted)
+        self._originals = {}
+        remove_leftover_controls(self._schematic)
+
+    def control(self, name: str | None) -> tuple[str, int] | None:
+        """For the name of a clicked field, the UUID of the part whose button or setting it is,
+        and the steps to take: -1 for −, 1 for +, 0 for the setting. None for any other."""
+        found = symbols.parse_control(name or "")
+        if found is None or found[0] not in self._components:
+            return None
+        uuid, role = found
+        return uuid, {"minus": -1, "setting": 0, "plus": 1}[role]
+
+    def _dress(self, symbol: SchematicSymbolInstance, values: dict) -> bool:
+        """Give `symbol` its drawing, readout and buttons for `values`. Whether it changed."""
+        new = self._drawing(symbol, values)
+        component = self._components[symbol.id.value]
+        if component.kind.adjustable:
+            state = values.get("input", component.kind.initial_input(component.params))
+            setting = component.kind.setting(state, component.params)
+            new, fields = symbols.with_controls(symbol, new or symbol.definition.proto, setting)
+            symbols.without_controls(symbol.proto)
+            for field in fields:
+                symbol.proto.user_fields.add().CopyFrom(field)
+        if new is None:
+            return False
+        symbol.definition = SchematicSymbol(proto=new)
+        return True
+
+    def _drawing(self, symbol: SchematicSymbolInstance, values: dict):
+        """The definition to show for `symbol`, or None to leave it as it is."""
+        component = self._components[symbol.id.value]
+        new = symbols.redraw(symbol, component.kind, values, component.params)
+        if component.probe:
+            # Without a drawing of its own, the current one keeps its look; its old readout goes
+            text = units.reading(values, component.probe)
+            new = symbols.with_readout(symbol, new or symbol.definition.proto, text)
+        return new
+
+    def _wanted(self, uuid: str, values: dict) -> dict:
+        """What the symbol shows. It is redrawn only when this changes."""
+        component = self._components[uuid]
+        kind, params = component.kind, component.params
+        return {
+            "look": kind.look(values, params),
+            "readout": units.reading(values, component.probe) if component.probe else "",
+            "setting": (
+                kind.setting(values.get("input", kind.initial_input(params)), params)
+                if kind.adjustable
+                else ""
+            ),
+        }
+
+    def _fetch(self, uuids) -> list[SchematicSymbolInstance]:
+        ids = [KIID(value=uuid) for uuid in uuids]
+        if not ids:
+            return []
+        try:
+            return list(self._schematic.get_items_by_id(ids))
+        except ApiError as error:
+            if error.code == ApiStatusCode.AS_BAD_REQUEST:  # none of them exist any more
+                return []
+            raise
+
+
+def remove_leftover_controls(schematic: Schematic) -> int:
+    """Remove KiSim's buttons and readouts from every symbol on the sheet: the button fields,
+    and the boxes and readout text drawn on its definition, such as ones a Properties dialog
+    or a lost commit left behind. Gives how many symbols it cleaned."""
+    dirty = []
+    for symbol in schematic.get_symbols():
+        fields = any(symbols.parse_control(field.name) for field in symbol.proto.user_fields)
+        drawn = symbols.without_kisim_marks(symbol.definition.proto)
+        if not fields and drawn is None:
+            continue
+        symbols.without_controls(symbol.proto)
+        if drawn is not None:
+            symbol.definition = SchematicSymbol(proto=drawn)
+        dirty.append(symbol)
+    if dirty:
+        schematic.update_items(dirty)
+    return len(dirty)
+
+
+def drop_leftover_commit(schematic: Schematic) -> None:
+    """Drop the commits of a KiSim that crashed, if there are any: the second one first."""
+    with link.second_client(schematic):
+        _drop_if_any(schematic)
+    _drop_if_any(schematic)
+
+
+def _drop_if_any(schematic: Schematic) -> None:
+    try:
+        schematic.drop_commit(Commit(KIID()))
+    except ApiError as error:
+        if "commit in progress" not in error.raw_message:
+            raise
+
+
+def _restored(mine: SchematicSymbolInstance, original: SchematicSymbol) -> SchematicSymbolInstance:
+    """`mine`, with the original definition back but keeping what the user changed about it."""
+    result = SchematicSymbolInstance(proto=mine.proto)
+    symbols.without_controls(result.proto)
+    result.definition = original
+    return result

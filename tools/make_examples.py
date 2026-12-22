@@ -1,0 +1,626 @@
+"""Build the example schematics in examples/, through a headless KiCad 11.
+
+    .venv/bin/python tools/make_examples.py [name ...]
+
+Each example is described below as stock library parts and where they sit, the wires between
+them, where ground symbols go, and names to put on some of the wires. A point is a pin, such as
+"R1.2" or "D1.K", or a place in grid steps. KiCad itself places everything, so the files are
+exactly as KiCad writes them. Junction dots go where three or more wire ends and pins meet.
+
+Each part also says which net each of its pins is on. Once the sheet is drawn, the nets KiCad sees
+are checked against that, so a wire drawn wrong stops the build, and the circuit is checked to
+build as Start would build it.
+
+Needs KiCad 11's kicad-cli (KICAD_CLI if it is not the one on PATH), and KiSim's symbol library
+in KiCad's global symbol libraries for the oscilloscope (as `KiSim` or `PCM_KiSim`).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import uuid
+from dataclasses import dataclass, field
+from itertools import pairwise
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+
+import kipy.schematic_types as st
+from kipy.common_types import TitleBlockInfo
+from kipy.geometry import Vector2
+from kipy.proto.common.types import LibraryType
+from kipy.proto.common.types.enums_pb2 import HorizontalAlignment
+from kipy.proto.schematic.schematic_types_pb2 import SchematicLabelSpinStyle as Spin
+from kipy.proto.schematic.schematic_types_pb2 import SchematicLineType
+from kipy.proto.schematic.schematic_types_pb2 import SchematicSymbolOrientation as O
+from support.kicad import open_kicad
+
+from kisim.circuit import convert, model
+from kisim.kicad import link
+from kisim.kicad.symbols import _apply, _matrix
+
+GRID = 2.54  # mm
+GROUND = "GND"
+TEMPLATE = ROOT / "examples" / "led_button" / "led_button.kicad_pro"
+EMPTY = """(kicad_sch
+\t(version 20261130)
+\t(generator "eeschema")
+\t(generator_version "11.0")
+\t(uuid "{uuid}")
+\t(paper "A4")
+\t(lib_symbols)
+\t(sheet_instances
+\t\t(path "/"
+\t\t\t(page "1")
+\t\t)
+\t)
+\t(embedded_fonts no)
+)
+"""
+TURNS = {0: O.SSO_0, 90: O.SSO_90, 180: O.SSO_180, 270: O.SSO_270}
+
+Point = str | tuple[float, float]  # "R1.2", or grid steps
+
+
+@dataclass
+class P:
+    """A part: library symbol, reference, place in grid steps, nets by pin name or number (None
+    for a pin left unconnected), Value, rotation, and fields to set, such as Sim.Params."""
+
+    symbol: str
+    reference: str
+    at: tuple[float, float]
+    nets: dict[str, str | None]
+    value: str = ""
+    turn: int = 0
+    fields: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class Example:
+    name: str
+    title: str
+    notes: str  # shown on the sheet
+    parts: list[P]
+    wires: list[list[Point]]  # each a run of straight wires through its points
+    grounds: list[Point]  # a ground symbol at each
+    labels: list[tuple[str, Point]]  # a net name on a wire, read from the left
+    notes_at: tuple[float, float] = (8, 66)
+    revision: str = "1"  # raise it, with the date, when an example changes
+    date: str = "2026-12-22"
+
+
+EXAMPLES = [
+    Example(
+        "ac_dc_blinker",
+        "AC to DC, with a blinking LED pair",
+        "KiSim example: AC to DC, then two LEDs that blink in turn\n"
+        "\n"
+        "Left to right: V1 is 12 V AC at 50 Hz, through the switch SW1 and the fuse F1.\n"
+        "The bridge D1, D2, D4, D5 rectifies it, C1 smooths it to about 10.4 V (DCP), and R1 with\n"
+        "the zener D3 holds VREG near 9.1 V. Q1 and Q2 form an astable multivibrator:\n"
+        "C2 and C3 cross-couple them, so D6 and D7 light in turn, about once a second.\n"
+        "\n"
+        "SC1's inputs are left unwired, so it shows the probes instead: VM1 across the AC,\n"
+        "TP1 on DCP with its ripple, TP2 on VREG, TP3 on Q1's collector.\n"
+        "\n"
+        "Press Start: the scope opens on its own. Click SW1 to switch the AC on, and watch\n"
+        "C1 charge and the LEDs start. Click SW1 again: C1 discharges and the blinking stops.\n"
+        "Click F1, the fuse, to blow it, and again to replace it.\n"
+        "\n"
+        "F1 may also blow by itself as you switch on: the empty C1 draws a surge of several\n"
+        "amps for a few milliseconds, far above F1's 500 mA. KiSim checks the fuse only about 20\n"
+        "times a second, so whether it sees the surge is chance. Once C1 has charged, F1 carries\n"
+        "about 0.2 A at its peaks. If it blows, click F1 to replace it.",
+        [
+            P(
+                "Simulation_SPICE:VSIN",
+                "V1",
+                (10, 27.5),
+                {"+": "AC_IN", "-": "AC2"},
+                "VSIN",
+                fields={"Sim.Params": "dc=0 ampl=12 f=50"},
+            ),
+            P("Switch:SW_SPST", "SW1", (15, 21), {"1": "AC_IN", "2": "AC_SW"}, "Power"),
+            P("Device:Fuse", "F1", (21, 21), {"1": "AC_SW", "2": "AC1"}, "500mA", turn=90),
+            P(
+                "Simulation_SPICE:VOLTMETER_DIFF",
+                "VM1",
+                (28, 27),
+                {"+": "AC1", "-": "AC2", "out": None},
+                "AC",
+            ),
+            P("Device:D", "D1", (34, 17), {"A": "AC1", "K": "DCP"}, "1N4007", turn=270),
+            P("Device:D", "D4", (34, 25), {"A": GROUND, "K": "AC1"}, "1N4007", turn=270),
+            P("Device:D", "D2", (41, 17), {"A": "AC2", "K": "DCP"}, "1N4007", turn=270),
+            P("Device:D", "D5", (41, 25), {"A": GROUND, "K": "AC2"}, "1N4007", turn=270),
+            P("Connector:TestPoint", "TP1", (47, 10), {"1": "DCP"}, "DCP"),
+            P("Device:C_Polarized", "C1", (50, 16.5), {"1": "DCP", "2": GROUND}, "470u"),
+            P("Device:R", "R1", (54.5, 12), {"1": "DCP", "2": "VREG"}, "100", turn=90),
+            P("Device:D_Zener", "D3", (60, 16.5), {"K": "VREG", "A": GROUND}, "9V1", turn=270),
+            P("Connector:TestPoint", "TP2", (64, 10), {"1": "VREG"}, "VREG"),
+            P("Device:R", "R2", (70, 15.5), {"1": "VREG", "2": "Q1B"}, "68k"),
+            P("Device:R", "R3", (75, 15.5), {"1": "VREG", "2": "LA1"}, "470"),
+            P("Device:LED", "D6", (75, 21.5), {"A": "LA1", "K": "Q1C"}, "LED red", turn=90),
+            P(
+                "Transistor_BJT:BC547",
+                "Q1",
+                (74, 33),
+                {"C": "Q1C", "B": "Q1B", "E": GROUND},
+                "BC547",
+            ),
+            P("Connector:TestPoint", "TP3", (78, 25), {"1": "Q1C"}, "Q1C", turn=270),
+            P("Device:C", "C3", (80.5, 28.5), {"1": "Q1C", "2": "Q2B"}, "10u", turn=90),
+            P("Device:R", "R4", (86, 15.5), {"1": "VREG", "2": "Q2B"}, "47k"),
+            P("Device:R", "R5", (91, 15.5), {"1": "VREG", "2": "LA2"}, "470"),
+            P("Device:LED", "D7", (91, 21.5), {"A": "LA2", "K": "Q2C"}, "LED green", turn=90),
+            P(
+                "Transistor_BJT:BC547",
+                "Q2",
+                (90, 33),
+                {"C": "Q2C", "B": "Q2B", "E": GROUND},
+                "BC547",
+            ),
+            P("Device:C", "C2", (82.5, 40), {"1": "Q1B", "2": "Q2C"}, "10u", turn=90),
+            P(
+                "KiSim:Oscilloscope",
+                "SC1",
+                (14, 50),
+                {"A": None, "B": None, "C": None, "D": None},
+                "Oscilloscope",
+            ),
+        ],
+        wires=[
+            # The AC side: V1, the switch, the fuse, into the bridge; and back from it
+            ["V1.+", (10, 21), "SW1.1"],
+            ["SW1.2", "F1.1"],
+            ["F1.2", (34, 21)],
+            [(28, 21), "VM1.+"],
+            ["VM1.-", (28, 36)],
+            ["V1.-", (10, 36), (45, 36), (45, 21), (41, 21)],
+            # The bridge's two legs
+            ["D1.A", "D4.K"],
+            ["D2.A", "D5.K"],
+            # DCP, then VREG along the top
+            ["D1.K", (34, 12), "R1.1"],
+            ["D2.K", (41, 12)],
+            ["TP1.1", (47, 12)],
+            [(50, 12), "C1.1"],
+            ["R1.2", (91, 12), "R5.1"],
+            [(60, 12), "D3.K"],
+            ["TP2.1", (64, 12)],
+            [(70, 12), "R2.1"],
+            [(75, 12), "R3.1"],
+            [(86, 12), "R4.1"],
+            # Q1: its LED and base resistor
+            ["R3.2", "D6.A"],
+            ["D6.K", "Q1.C"],
+            ["R2.2", (70, 33), "Q1.B"],
+            [(75, 25), "TP3.1"],
+            # Q2
+            ["R5.2", "D7.A"],
+            ["D7.K", "Q2.C"],
+            ["R4.2", (86, 33), "Q2.B"],
+            # The cross-coupling: Q1's collector to Q2's base, Q2's collector to Q1's base
+            [(75, 28.5), "C3.1"],
+            ["C3.2", (86, 28.5)],
+            [(91, 27), (95, 27), (95, 40), "C2.2"],
+            ["C2.1", (70, 40), (70, 33)],
+        ],
+        grounds=["D4.A", "D5.A", "C1.2", "D3.A", "Q1.E", "Q2.E"],
+        labels=[("AC1", (30, 21)), ("AC2", (20, 36)), ("DCP", (35, 12)), ("VREG", (66, 12))],
+        notes_at=(24, 46),
+    ),
+    Example(
+        "scope_bench",
+        "Oscilloscope bench: pulse, RC, RL and a sine",
+        "KiSim example: the oscilloscope with its inputs wired\n"
+        "\n"
+        "V1 is a 1 kHz, 0 to 5 V pulse.\n"
+        "A shows it; B the RC filter R1 C1; C the RL circuit R2 L1, whose inductor kicks back at each edge.\n"
+        "V2 is a 3 kHz sine, and RV1 sets how much of it reaches D.\n"
+        "\n"
+        "Press Start, then try: Autoset;\n"
+        "Math A-B; Cursors; XY; Single.\n"
+        "Click RV1's - and + to turn it a tenth at a time: D grows and shrinks.\n"
+        "Click SW1 to load the RC filter with R3: B shrinks.",
+        [
+            P(
+                "Simulation_SPICE:VPULSE",
+                "V1",
+                (8, 16),
+                {"+": "PULSE", "-": GROUND},
+                "VPULSE",
+                fields={"Sim.Params": "y1=0 y2=5 td=0 tr=1u tf=1u tw=0.5m per=1m"},
+            ),
+            P("Device:R", "R1", (18.5, 20), {"1": "PULSE", "2": "RC"}, "1k", turn=90),
+            P("Device:C", "C1", (24, 23.5), {"1": "RC", "2": GROUND}, "100n"),
+            P("Switch:SW_SPST", "SW1", (32, 24), {"1": "RC", "2": "LOAD"}, "Load", turn=270),
+            P("Device:R", "R3", (32, 29.5), {"1": "LOAD", "2": GROUND}, "470"),
+            P("Device:R", "R2", (18.5, 36), {"1": "PULSE", "2": "RL"}, "100", turn=90),
+            P("Device:L", "L1", (24, 39.5), {"1": "RL", "2": GROUND}, "10m"),
+            P(
+                "Simulation_SPICE:VSIN",
+                "V2",
+                (8, 52),
+                {"+": "SINE", "-": GROUND},
+                "VSIN",
+                fields={"Sim.Params": "dc=0 ampl=2 f=3k"},
+            ),
+            P(
+                "Device:R_Potentiometer",
+                "RV1",
+                (20, 50),
+                {"1": "SINE", "2": "WIPER", "3": GROUND},
+                "10k",
+            ),
+            P(
+                "KiSim:Oscilloscope",
+                "SC1",
+                (60, 30),
+                {"A": "PULSE", "B": "RC", "C": "RL", "D": "WIPER"},
+                "Oscilloscope",
+            ),
+        ],
+        wires=[
+            ["V1.+", (8, 10), (48, 10), (48, 28.5), "SC1.A"],
+            [(14, 10), (14, 36), "R2.1"],
+            [(14, 20), "R1.1"],
+            ["R1.2", (46, 20), (46, 29.5), "SC1.B"],
+            [(24, 20), "C1.1"],
+            [(32, 20), "SW1.1"],
+            ["SW1.2", "R3.1"],
+            ["R2.2", (46, 36), (46, 30.5), "SC1.C"],
+            [(24, 36), "L1.1"],
+            ["V2.+", (8, 48), (20, 48), "RV1.1"],
+            ["RV1.2", (48, 50), (48, 31.5), "SC1.D"],
+        ],
+        grounds=["V1.-", "C1.2", "R3.2", "L1.2", "V2.-", "RV1.3"],
+        labels=[
+            ("PULSE", (30, 10)),
+            ("RC", (37, 20)),
+            ("RL", (30, 36)),
+            ("SINE", (11, 48)),
+            ("WIPER", (30, 50)),
+        ],
+        notes_at=(70, 14),
+    ),
+    Example(
+        "dc_parts",
+        "Clickable parts at DC",
+        "KiSim example: Various parts, solved as DC steady states.\n"
+        "\n"
+        "SW1 switches the 9 V battery on to the RAIL along the top; the fuse F1 (250 mA)\n"
+        "protects it. BT1's - and + buttons change the battery's voltage; double-click the value\n"
+        "between them to type one.\n"
+        "Left to right:\n"
+        "- Click SW2 to overload the battery through R1: F1 blows. Click F1 to replace it.\n"
+        "- Click RV1's + to turn it a tenth at a time: past halfway, Q1 lights the lamp LP1,\n"
+        "  brighter at each click. R2 keeps Q1's gate between 0 and 2.8 V.\n"
+        "- Click SW3 to send current to the red LED D2 or the green D1.\n"
+        "- Click SW4 to sound the buzzer BZ1, and again to stop it.\n"
+        "- The zener D3 holds TP1 at 5.1 V.\n"
+        "- I1, on its own, pushes 1 mA through R5, so TP2 reads 2.2 V. Step it with I1's - and +.\n"
+        "Click any part or wire to read its voltage and current in KiSim's window.",
+        [
+            P("Device:Battery", "BT1", (8, 18), {"+": "BAT", "-": GROUND}, "9V"),
+            P("Switch:SW_SPST", "SW1", (13, 10), {"1": "BAT", "2": "SW"}, "Power"),
+            P("Device:Fuse", "F1", (19, 10), {"1": "SW", "2": "RAIL"}, "250mA", turn=90),
+            P("Device:C_Polarized", "C1", (24, 14.5), {"1": "RAIL", "2": GROUND}, "100u"),
+            P(
+                "Switch:SW_Push",
+                "SW2",
+                (30, 15),
+                {"1": "RAIL", "2": "SHORT"},
+                "Overload",
+                turn=270,
+            ),
+            P("Device:R", "R1", (30, 20.5), {"1": "SHORT", "2": GROUND}, "22"),
+            P("Device:R", "R2", (38, 13.5), {"1": "RAIL", "2": "POT"}, "22k"),
+            P(
+                "Device:R_Potentiometer",
+                "RV1",
+                (38, 19),
+                {"1": "POT", "2": "GATE", "3": GROUND},
+                "10k",
+            ),
+            P("Device:Lamp", "LP1", (47, 13), {"1": "RAIL", "2": "LAMP"}, "9V 100mA", turn=180),
+            P(
+                "Transistor_FET:2N7000",
+                "Q1",
+                (46, 19),
+                {"D": "LAMP", "G": "GATE", "S": GROUND},
+                "2N7000",
+            ),
+            P("Device:R", "R3", (60, 13.5), {"1": "RAIL", "2": "COM"}, "680"),
+            P(
+                "Switch:SW_SPDT",
+                "SW3",
+                (60, 19),
+                {"B": "COM", "A": "RED", "C": "GREEN"},
+                "Colour",
+                turn=270,
+            ),
+            P("Device:LED", "D1", (56, 26), {"A": "GREEN", "K": GROUND}, "LED green", turn=90),
+            P("Device:LED", "D2", (64, 26), {"A": "RED", "K": GROUND}, "LED red", turn=90),
+            P("Switch:SW_Push", "SW4", (72, 15), {"1": "RAIL", "2": "BUZZ"}, "Buzz", turn=270),
+            P("Device:Buzzer", "BZ1", (73, 20), {"+": "BUZZ", "-": GROUND}, "9V 30mA"),
+            P("Device:R", "R4", (80, 13.5), {"1": "RAIL", "2": "ZEN"}, "1k"),
+            P("Device:D_Zener", "D3", (80, 19.5), {"K": "ZEN", "A": GROUND}, "5V1", turn=270),
+            P("Connector:TestPoint", "TP1", (86, 16.5), {"1": "ZEN"}, "5V1", turn=270),
+            # A current source drives current out of its pin 2, as in SPICE and KiCad
+            P(
+                "Simulation_SPICE:IDC",
+                "I1",
+                (92, 20),
+                {"2": "ISRC", "1": GROUND},
+                "1mA",
+                turn=180,
+                fields={"Sim.Params": "dc=1m"},
+            ),
+            P("Device:R", "R5", (98, 20), {"1": "ISRC", "2": GROUND}, "2.2k"),
+            P("Connector:TestPoint", "TP2", (95, 13), {"1": "ISRC"}, "2V2"),
+        ],
+        wires=[
+            ["BT1.+", (8, 10), "SW1.1"],
+            ["SW1.2", "F1.1"],
+            ["F1.2", (80, 10), "R4.1"],
+            [(24, 10), "C1.1"],
+            [(30, 10), "SW2.1"],
+            ["SW2.2", "R1.1"],
+            [(38, 10), "R2.1"],
+            ["R2.2", "RV1.1"],
+            ["RV1.2", "Q1.G"],
+            [(47, 10), "LP1.1"],
+            ["LP1.2", "Q1.D"],
+            [(60, 10), "R3.1"],
+            ["R3.2", "SW3.B"],
+            ["SW3.A", (61, 23), (64, 23), "D2.A"],
+            ["SW3.C", (59, 23), (56, 23), "D1.A"],
+            [(72, 10), "SW4.1"],
+            ["SW4.2", "BZ1.+"],
+            ["R4.2", "D3.K"],
+            [(80, 16.5), "TP1.1"],
+            ["I1.2", (92, 15), (98, 15), "R5.1"],
+            ["TP2.1", (95, 15)],
+        ],
+        grounds=[
+            "BT1.-",
+            "C1.2",
+            "R1.2",
+            "RV1.3",
+            "Q1.S",
+            "D1.K",
+            "D2.K",
+            "BZ1.-",
+            "D3.A",
+            "I1.1",
+            "R5.2",
+        ],
+        labels=[("RAIL", (51, 10)), ("ZEN", (81, 16.5)), ("ISRC", (96, 15))],
+        notes_at=(8, 34),
+    ),
+]
+
+
+def g(x: float, y: float) -> tuple[int, int]:
+    """Grid steps to nm."""
+    return round(x * GRID * 1e6), round(y * GRID * 1e6)
+
+
+def _pins(instance) -> list[tuple[object, tuple[int, int]]]:
+    """Each pin, and where its wire end is on the sheet in nm."""
+    m = _matrix(instance.transform)
+    ox, oy = instance.position.x, instance.position.y
+    found = []
+    for pin in instance.definition.pins:
+        x, y = _apply(m, (pin.position.x, pin.position.y))
+        found.append((pin, (round(ox + x), round(oy + y))))
+    return found
+
+
+def _mm(point: tuple[int, int]) -> Vector2:
+    return Vector2.from_xy_mm(point[0] / 1e6, point[1] / 1e6)
+
+
+def _pick(pins, key: str, reference: str):
+    """A pin by name, else by number; + and - are pins 1 and 2 on symbols without names."""
+    for candidate in (key, {"+": "1", "-": "2"}.get(key)):
+        for pin, at in pins:
+            if pin.name == candidate:
+                return pin, at
+        for pin, at in pins:
+            if pin.number == candidate:
+                return pin, at
+    names = [(pin.number, pin.name) for pin, _ in pins]
+    raise SystemExit(f"{reference} has no pin {key!r}; its pins are {names}")
+
+
+def _inside(point, start, end) -> bool:
+    """Whether `point` lies on the straight wire from `start` to `end`, short of its ends."""
+    (x, y), (x1, y1), (x2, y2) = point, start, end
+    if x1 == x2 == x:
+        return min(y1, y2) < y < max(y1, y2)
+    if y1 == y2 == y:
+        return min(x1, x2) < x < max(x1, x2)
+    return False
+
+
+def _segments(runs, stops) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """The wires of each run, split wherever a pin, a label or another wire's end touches one
+    part way along, as KiCad keeps them."""
+    pieces = []
+    for run in runs:
+        for start, end in pairwise(run):
+            if start[0] != end[0] and start[1] != end[1]:
+                raise SystemExit(f"wire from {start} to {end} is not straight across or down")
+            cuts = sorted(
+                (p for p in stops if _inside(p, start, end)),
+                key=lambda p, s=start: abs(p[0] - s[0]) + abs(p[1] - s[1]),
+            )
+            points = [start, *cuts, end]
+            pieces += list(pairwise(points))
+    return pieces
+
+
+def build(example: Example, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    sheet = folder / f"{example.name}.kicad_sch"
+    sheet.write_text(EMPTY.format(uuid=uuid.uuid4()))
+    project = json.loads(TEMPLATE.read_text())
+    project.setdefault("meta", {})["filename"] = f"{example.name}.kicad_pro"
+    (folder / f"{example.name}.kicad_pro").write_text(json.dumps(project, indent=2) + "\n")
+
+    with open_kicad(sheet) as kicad:
+        kicad.load_all_libraries(LibraryType.LT_SYMBOL)
+        kicad.wait_for_libraries(LibraryType.LT_SYMBOL, timeout_s=180)
+        schematic = kicad.get_schematic()
+        scope_library = _scope_library(kicad)
+        items, expected, pin_ends, by_point = [], {}, [], {}
+        for part in example.parts:
+            symbol = part.symbol.replace("KiSim:", f"{scope_library}:")
+            instance = schematic.place_symbol_from_library(
+                symbol, _mm(g(*part.at)), TURNS[part.turn], reference=part.reference
+            )
+            pins = _pins(instance)
+            pin_ends += [at for _, at in pins]
+            for key, net in part.nets.items():
+                pin, at = _pick(pins, key, part.reference)
+                expected[(part.reference, pin.number)] = net
+                by_point[f"{part.reference}.{key}"] = at
+                if net is None:
+                    marker = st.NoConnectMarker()
+                    marker.position = _mm(at)
+                    items.append(marker)
+
+        def point(where: Point) -> tuple[int, int]:
+            if isinstance(where, str):
+                if where not in by_point:
+                    raise SystemExit(f"{example.name}: no pin {where} among the parts' nets")
+                return by_point[where]
+            return g(*where)
+
+        runs = [[point(p) for p in run] for run in example.wires]
+        grounds = [point(p) for p in example.grounds]
+        labels = [(text, point(p)) for text, p in example.labels]
+        ends = {p for run in runs for p in (run[0], run[-1])}
+        pieces = _segments(runs, set(pin_ends) | set(grounds) | ends | {p for _, p in labels})
+        for start, end in pieces:
+            wire = st.SchematicLine()
+            wire.type = SchematicLineType.SLT_WIRE
+            wire.start, wire.end = _mm(start), _mm(end)
+            items.append(wire)
+        # A dot where three or more meet: wire ends, once split, and pins
+        meeting: dict[tuple[int, int], int] = {}
+        for p in [p for piece in pieces for p in piece] + pin_ends:
+            meeting[p] = meeting.get(p, 0) + 1
+        for p, count in meeting.items():
+            if count >= 3:
+                junction = st.Junction()
+                junction.position = _mm(p)
+                items.append(junction)
+        for text, at in labels:
+            if not any(at in piece for piece in pieces):
+                raise SystemExit(f"{example.name}: label {text} is not on a wire")
+            label = st.LocalLabel()
+            label.text.value = text
+            label.position = _mm(at)
+            label.spin_style = Spin.SLSS_RIGHT
+            items.append(label)
+        notes = st.SchematicText()
+        notes.text.value = example.notes
+        attributes = notes.text.attributes  # all of them, or the text has no size
+        attributes.horizontal_alignment = HorizontalAlignment.HA_LEFT
+        attributes.size = Vector2.from_xy_mm(1.524, 1.524)
+        attributes.line_spacing = 1
+        notes.position = _mm(g(*example.notes_at))
+        items.append(notes)
+        schematic.create_items(items)
+        for n, at in enumerate(grounds, start=1):
+            schematic.place_symbol_from_library(
+                "power:GND", _mm(at), O.SSO_0, reference=f"#PWR{n:02d}"
+            )
+        title = TitleBlockInfo()
+        title.title = example.title
+        title.date = example.date
+        title.revision = example.revision
+        title.company = "KiSim examples"
+        schematic.set_title_block(title)
+        # Values and fields last: changing a placed symbol before the next of its kind is placed
+        # makes KiCad place that one as a copy apart from the library, such as ":R_1"
+        by_reference = {part.reference: part for part in example.parts}
+        changed = []
+        for instance in schematic.get_symbols():
+            part = by_reference.get(instance.reference)
+            if part is None:
+                continue
+            if part.value:
+                instance.value_field.text.value = part.value
+            for name, text in part.fields.items():
+                for user_field in instance.user_fields:
+                    if user_field.name == name:
+                        user_field.text.value = text
+            changed.append(instance)
+        schematic.update_items(changed)
+
+        snapshot = link.read(schematic)
+        additions = convert.missing_fields(snapshot.parts)
+        link.add_fields(schematic, additions)
+        snapshot = link.read(schematic)
+        _check(example, snapshot, expected, {text for text, _ in labels} | {GROUND})
+        model.build(snapshot.parts)  # raises with what to fix
+        schematic.save()
+    print(f"{sheet.relative_to(ROOT)}: {len(example.parts)} parts, nets checked, circuit builds")
+
+
+def _scope_library(kicad) -> str:
+    """KiSim's library's nickname in this KiCad: KiSim, or PCM_KiSim from a package."""
+    nicknames = {status.nickname for status in kicad.get_library_statuses(LibraryType.LT_SYMBOL)}
+    for nickname in ("KiSim", "PCM_KiSim"):
+        if nickname in nicknames:
+            return nickname
+    raise SystemExit("KiSim's symbol library is not in KiCad's global symbol libraries")
+
+
+def _check(example: Example, snapshot, expected, named: set[str]) -> None:
+    """Each net described is one net in KiCad, apart from the others, and named as described
+    where a label or ground names it; each pin described as unconnected is."""
+    by_reference = {part.reference: part for part in snapshot.parts}
+    wrong = []
+    found: dict[str, set[str]] = {}
+    for (reference, number), net in expected.items():
+        pin = next(p for p in by_reference[reference].pins if p.number == number)
+        actual = pin.net or ""
+        if net is None:
+            if actual and not actual.startswith("unconnected-"):
+                wrong.append(f"{reference} pin {number}: on {actual}, not unconnected")
+            continue
+        if not actual or actual.startswith("unconnected-"):
+            wrong.append(f"{reference} pin {number}: not wired, should be on {net}")
+            continue
+        found.setdefault(net, set()).add(actual)
+        if net in named and actual.lstrip("/") != net:
+            wrong.append(f"{reference} pin {number}: on {actual}, not {net}")
+    for net, actual in found.items():
+        if len(actual) != 1:
+            wrong.append(f"{net} is split across {sorted(actual)}")
+    owners: dict[str, list[str]] = {}
+    for net, actual in found.items():
+        for name in actual:
+            owners.setdefault(name, []).append(net)
+    wrong += [f"{name} joins {nets}" for name, nets in owners.items() if len(nets) > 1]
+    if wrong:
+        raise SystemExit(f"{example.name}: wrong nets:\n" + "\n".join(wrong))
+
+
+def main(names: list[str]) -> int:
+    chosen = [e for e in EXAMPLES if not names or e.name in names]
+    for example in chosen:
+        build(example, ROOT / "examples" / example.name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

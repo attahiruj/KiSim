@@ -1,0 +1,342 @@
+"""Starting a run and probing, through a headless KiCad 11."""
+
+import pytest
+from support.kicad import FIXTURE, needs_kicad, open_kicad
+
+from kisim.kicad import link
+from kisim.session.app import App
+
+pytestmark = needs_kicad
+
+
+def _strip_kisim_fields(text: str, reference: str) -> str:
+    """The schematic text with the KiSim.* properties of one placed symbol removed."""
+    start = text.index(f'(property "Reference" "{reference}"')
+    start = text.rindex("\n\t(symbol", 0, start)
+    out = text[:start]
+    end = _close(text, text.index("(symbol", start))
+    block = text[start:end]
+    j = 0
+    kept = ""
+    while True:
+        k = block.find('(property "KiSim.', j)
+        if k < 0:
+            break
+        kept += block[j:k]
+        j = _close(block, k)
+    kept += block[j:]
+    return out + kept + text[end:]
+
+
+def _close(text: str, open_at: int) -> int:
+    depth = 0
+    for i in range(open_at, len(text)):
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    raise ValueError("unbalanced")
+
+
+def test_start_gives_a_stock_led_its_fields(tmp_path):
+    path = tmp_path / FIXTURE.name
+    path.write_text(_strip_kisim_fields(FIXTURE.read_text(), "D1"))
+    with open_kicad(path) as kicad:
+        schematic = kicad.get_schematic()
+        d1 = next(p for p in link.read(schematic).parts if p.reference == "D1")
+        assert "KiSim.Role" not in d1.fields
+
+        App(schematic)  # builds the circuit; would raise if D1 were still bare
+        d1 = next(p for p in link.read(schematic).parts if p.reference == "D1")
+        assert d1.fields["KiSim.Role"] == "led" and d1.fields["KiSim.Color"] == "red"
+        assert schematic.is_document_modified()  # one ordinary, undoable change
+        symbol = next(s for s in schematic.get_symbols() if s.reference == "D1")
+        assert not any(f.visible for f in symbol.proto.user_fields if f.name.startswith("KiSim."))
+
+
+def test_clicking_a_wire_or_part_probes_it(kicad):
+    schematic = kicad.get_schematic()
+    app = App(schematic)
+    r1 = next(s for s in schematic.get_symbols() if s.reference == "R1")
+    app._probed = r1.id.value
+    assert app.probe_reading().startswith("R1: ") and app.probe_reading().endswith("A")
+
+    nets = link.read(schematic).nets
+    wire = next(line for line in schematic.get_lines() if nets.get(line.id.value) == "GND")
+    app._probed = wire.id.value
+    assert app.probe_reading() == "GND: 0 V"
+
+
+def test_restart_releases_clicked_parts_and_resumes(kicad):
+    from kisim.session import state
+
+    schematic = kicad.get_schematic()
+    app = App(schematic)
+    sw1 = next(s for s in schematic.get_symbols() if s.reference == "SW1").id.value
+    d1 = next(s for s in schematic.get_symbols() if s.reference == "D1").id.value
+    app._view.start(app._parts)
+    try:
+        app._inputs[sw1] = app._components[sw1].kind.click(app._inputs[sw1])
+        app._engine.set_input(sw1, app._inputs[sw1])
+        app._solve()
+        app._write_state(running=True)
+        assert app._parts[d1]["glow"] > 0.5
+        state.toggle_pause(app.state_path)
+
+        app.restart()
+        assert app._inputs[sw1] is False and app._parts[sw1]["input"] is False
+        assert app._parts[d1]["glow"] < 0.01
+        assert not state.is_paused(app.state_path)
+    finally:
+        app._view.stop()
+        app._write_state(running=False)
+
+
+class _NoTaps:
+    """No taps beyond the clicks KiCad reports, whatever the real mouse does meanwhile."""
+
+    over = False
+    taps = 0
+
+    def take(self):
+        count, self.taps = self.taps, 0
+        return count
+
+    def close(self):
+        pass
+
+
+def test_rapid_taps_each_step_the_value_without_reaching_kicad(kicad, monkeypatch):
+    from kisim.kicad import symbols
+
+    schematic = kicad.get_schematic()
+    monkeypatch.setattr(schematic, "clear_selection", lambda: None)  # not in headless mode
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    app = App(schematic)
+    v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
+    start, step = app._inputs[v1], app._components[v1].params["step"]
+    app._view.start(app._parts)
+    calls = []
+    for name in ("shield", "unshield"):
+        real = getattr(app._view, name)
+        monkeypatch.setattr(
+            app._view, name, lambda u, name=name, real=real: (calls.append(name), real(u))
+        )
+    selected = [symbols.control_name(v1, "plus")]
+    monkeypatch.setattr(link, "selected", lambda _s: selected.pop() if selected else None)
+    try:
+        app._tick()  # the click KiCad reports
+        assert calls == ["shield"]
+        assert app._inputs[v1] == pytest.approx(start + step)
+        app._taps.taps = 3  # and three more, faster than KiCad would tell them apart
+        app._tick()
+        assert app._inputs[v1] == pytest.approx(start + 4 * step)
+        app._taps.taps, app._taps.over = 1, True  # the last one just before they end
+        app._tick()
+        assert app._inputs[v1] == pytest.approx(start + 5 * step)
+        assert calls == ["shield", "unshield"] and app._taps is None
+    finally:
+        app._view.stop()
+        app._write_state(running=False)
+
+
+def test_a_double_click_on_the_value_lets_it_be_typed(kicad, monkeypatch):
+    from kisim.kicad import symbols
+
+    schematic = kicad.get_schematic()
+    monkeypatch.setattr(schematic, "clear_selection", lambda: None)  # not in headless mode
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    opened = []
+
+    class Entry:
+        open = True
+
+        def __init__(self, _root, title, value, on_enter, at=None):
+            opened.append((title, value))
+            self.enter = on_enter
+
+        def close(self):
+            self.open = False
+
+    monkeypatch.setattr("kisim.session.app.ValueEntry", Entry)
+    app = App(schematic)
+    app._root = object()
+    v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
+    app._view.start(app._parts)
+    selected = [symbols.control_name(v1, "setting")]
+    monkeypatch.setattr(link, "selected", lambda _s: selected.pop() if selected else None)
+    try:
+        app._tick()
+        assert not opened  # one click only reads the part
+        app._taps.taps = 1
+        app._tick()
+        app._taps.taps = 1  # a triple click opens no second one
+        app._tick()
+        assert opened == [("V1: new value", "5 V")]
+        app._entry.enter("7.5 V")
+        app._tick()
+        assert app._inputs[v1] == 7.5
+        assert app._parts[v1]["v"] == pytest.approx(7.5)
+        texts = [
+            f.text.text
+            for s in schematic.get_symbols()
+            for f in s.proto.user_fields
+            if f.name == symbols.control_name(v1, "setting")
+        ]
+        assert texts == ["7.5 V"]
+        with pytest.raises(ValueError, match="Cannot read"):
+            app._entry.enter("lots")
+        assert app._inputs[v1] == 7.5
+    finally:
+        app._view.stop()
+        app._write_state(running=False)
+
+
+def test_a_sources_buttons_step_its_voltage_and_clicking_its_body_does_not(kicad, monkeypatch):
+    from kisim.kicad import symbols
+
+    schematic = kicad.get_schematic()
+    monkeypatch.setattr(schematic, "clear_selection", lambda: None)  # not in headless mode
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    app = App(schematic)
+    v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
+    start = app._inputs[v1]
+    app._view.start(app._parts)
+    try:
+        for clicked in (symbols.control_name(v1, "plus"), symbols.control_name(v1, "plus"), v1):
+            monkeypatch.setattr(link, "selected", lambda _schematic, name=clicked: name)
+            app._tick()
+        step = app._components[v1].params["step"]
+        assert app._inputs[v1] == pytest.approx(start + 2 * step)
+        assert app._parts[v1]["v"] == pytest.approx(start + 2 * step)
+        assert app.probe_reading().startswith("V1: ")  # its buttons probe it too
+
+        monkeypatch.setattr(link, "selected", lambda _s: symbols.control_name(v1, "minus"))
+        app._tick()
+        assert app._inputs[v1] == pytest.approx(start + step)
+
+        app.restart()
+        assert app._inputs[v1] == start
+    finally:
+        app._view.stop()
+        app._write_state(running=False)
+
+
+def test_quick_clicks_on_parts_count_and_never_reach_kicad(kicad, monkeypatch):
+    import time
+
+    schematic = kicad.get_schematic()
+    cleared = []
+    monkeypatch.setattr(schematic, "clear_selection", lambda: cleared.append(1))
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    app = App(schematic)
+    ids = {s.reference: s.id.value for s in schematic.get_symbols()}
+    sw1, r1 = ids["SW1"], ids["R1"]
+    app._saved_at = app._file.stat().st_mtime_ns  # as run() does: no save to clean up after
+    app._view.start(app._parts)
+    clicked = [None]
+    monkeypatch.setattr(link, "selected", lambda _s: clicked[0])
+
+    def tick(uuid=None):
+        clicked[0] = uuid
+        app._tick()
+
+    try:
+        tick(sw1)
+        assert app._inputs[sw1] is True and app._view._locked == {sw1}
+        app._taps.taps = 1  # a double click: pressed and released again
+        tick()
+        assert app._inputs[sw1] is False
+        app._taps.taps = 3
+        tick()
+        assert app._inputs[sw1] is True
+
+        tick(r1)  # another part at once: it is read, and SW1 is let go
+        assert app._view._locked == {r1}
+        assert app.probe_reading().startswith("R1: ")
+        app._taps.taps, app._taps.over = 1, True
+        tick()
+        assert app._view._locked == set() and app._taps is None
+
+        # A right click selects for KiCad's menu: leave that alone, for as long as it lasts
+        cleared.clear()
+        app._right_until = time.monotonic() + 60
+        tick(sw1)
+        app._right_until = 0.0
+        tick(sw1)
+        assert app._inputs[sw1] is True and not cleared and app._taps is None
+        tick()
+        tick(sw1)  # an ordinary click after it
+        assert app._inputs[sw1] is False and cleared
+    finally:
+        app._view.stop()
+        app._write_state(running=False)
+
+
+def test_a_part_can_be_clicked_again_after_its_menu_was_closed(kicad, monkeypatch):
+    """KiCad keeps a right-clicked part selected once its menu closes."""
+    from kisim.session import app as app_module
+
+    schematic = kicad.get_schematic()
+    cleared = []
+    monkeypatch.setattr(schematic, "clear_selection", lambda: cleared.append(1))
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    now = [1000.0]
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(app_module.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+
+    class Mouse:
+        at, left, right = (300, 300), False, False
+
+        def read(self):
+            return (*self.at, self.left)
+
+    app = App(schematic)
+    app._mouse = mouse = Mouse()
+    sw1 = next(s for s in schematic.get_symbols() if s.reference == "SW1").id.value
+    app._saved_at = app._file.stat().st_mtime_ns
+    app._view.start(app._parts)
+    selected = [None]
+    monkeypatch.setattr(link, "selected", lambda _s: selected[0])
+
+    def passing(seconds):
+        end = now[0] + seconds
+        while now[0] < end:
+            app._tick()
+            app._wait()
+
+    def right_click():
+        mouse.right = True
+        passing(0.1)
+        mouse.right, selected[0] = False, sw1
+        passing(1)
+
+    def left_click(at):
+        mouse.at, mouse.left = at, True
+        passing(0.1)
+        mouse.left = False
+        passing(0.2)
+
+    try:
+        right_click()
+        assert app._inputs[sw1] is False and not cleared  # left to the menu
+
+        left_click((302, 301))  # Esc, then a click on the part, which stays selected
+        monkeypatch.setattr(schematic, "clear_selection", lambda: selected.__setitem__(0, None))
+        passing(0.5)
+        assert app._inputs[sw1] is True
+
+        app._taps = None
+        right_click()
+        left_click((400, 420))  # in the menu, or beside it to close it
+        passing(0.5)
+        assert app._inputs[sw1] is True and selected[0] is None
+        selected[0] = sw1
+        app._tick()  # so the next click counts at once
+        assert app._inputs[sw1] is False
+    finally:
+        monkeypatch.undo()
+        app._view.stop()
+        app._write_state(running=False)

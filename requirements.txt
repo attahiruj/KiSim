@@ -1,0 +1,3 @@
+# kicad-python 0.9.3 on PyPI cannot import kipy.schematic, so this pins the KiCad team's nightly
+# build. Install with pip: uv cannot find this version.
+kicad-python-nightly==0.10.0.dev2026121722504800000383

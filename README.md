@@ -1,0 +1,79 @@
+# KiSim
+
+Interactive circuit simulation inside the KiCad schematic editor. Click a push button on the
+schematic and the LED lights, with live current and voltage next to it. Add an oscilloscope and
+watch waveforms move in real time.
+
+Needs KiCad 11. Developed and tested on Linux; not tested on Windows or macOS.
+
+## Install
+
+First tick **Preferences > Plugins > Enable KiCad API** in KiCad. Then either:
+
+- **From a package:** in the KiCad project manager, open **Plugin and Content Manager**, click
+  **Install from File...**, choose `KiSim-<version>-pcm.zip` and apply. (To build the zip:
+  `.venv/bin/python tools/package.py`.)
+- **From this folder, for development:**
+  `ln -s "$PWD" ~/.local/share/kicad/11.0/plugins/kisim`
+
+Restart KiCad and open a schematic. A **Start / Stop** button (a red LED with a face) appears at
+the right of the top toolbar. The oscilloscope symbol is `PCM_KiSim:Oscilloscope` when installed
+from a package, or `KiSim:Oscilloscope` otherwise.
+
+## Quick start
+
+Open `examples/led_button/led_button.kicad_pro` and its schematic, then:
+
+1. Click **Start / Stop**. A small floating window appears with pause, restart, stop and
+   settings (⚙) buttons.
+2. Click SW1. The LED lights. Click it again and the LED goes dark.
+3. Click any wire or part to read its voltage and current in the floating window.
+4. Click stop. The schematic goes back to exactly how it was.
+
+If Start does nothing, click the warning icon at the bottom right of the KiCad window. It says
+what to fix.
+
+## What you can do
+
+- **Click parts** to change them: push buttons, switches, potentiometers and fuses. Sources and
+  potentiometers get − and + buttons during a run; double-click the value between them to type
+  one.
+- **Probe** by clicking a wire or part, or place test points and voltmeters to see values on the
+  sheet.
+- **Use the oscilloscope**: up to 8 channels, trigger, autoset, cursors, math, XY and CSV export.
+  Rest the pointer on any control for a tip, or press **?** in the scope for every shortcut.
+- **Change how it runs** with ⚙ in the floating window: the speed against real time, the largest
+  step (Auto by default), and **Start paused**, which makes Start wait for ▶ so you can set things
+  up first.
+
+Stock KiCad symbols such as resistors, LEDs, transistors and switches work without changes.
+
+## Examples
+
+Each one is a project in `examples/`, with notes on the sheet saying what to click.
+
+| Example | What it shows |
+| --- | --- |
+| `led_button` | The first steps: a push button and an LED |
+| `ac_dc_blinker` | 12 V AC rectified, smoothed and regulated, blinking two LEDs. The fuse may blow by itself at switch-on, from the capacitor's charging surge; click it to replace it. |
+| `scope_bench` | The oscilloscope with four wired inputs: pulse, RC filter, RL kickback and sine |
+| `dc_parts` | Clickable parts at DC: switches, a battery and a current source to adjust, a potentiometer dimming a lamp through a MOSFET, a buzzer, a zener and a fuse to blow |
+
+## Limits
+
+- Without a scope or a sine or pulse source, each click solves a DC steady state (capacitors
+  open, inductors short). With one, the circuit runs over time.
+- Very small steps, such as for a megahertz pulse, run slower than real time.
+- Models are simple: lamps and buzzers are fixed resistances, and MOSFETs have no body diode.
+- Wiring and value changes on the sheet during a run take effect at the next Start.
+- Quick clicks, and double-clicking a value to type one, work on Linux only.
+
+## More
+
+- [docs/oscilloscope.md](docs/oscilloscope.md): every scope control, gesture and key
+- [docs/parts.md](docs/parts.md): clickable parts, probes, supported symbols and KiSim's fields
+- [docs/development.md](docs/development.md): tests, code layout, adding a part, examples
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

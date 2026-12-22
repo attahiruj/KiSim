@@ -1,0 +1,245 @@
+"""The examples in examples/ do what their notes say, read through a headless KiCad 11.
+
+They are made by tools/make_examples.py. These read them as KiSim does on Start, then simulate.
+"""
+
+import dataclasses
+import re
+import time
+from pathlib import Path
+
+import pytest
+from kipy.proto.common.types.enums_pb2 import KiCadObjectType
+from support.kicad import needs_kicad, open_kicad
+
+from kisim.circuit import convert, model
+from kisim.engine import Engine
+from kisim.engine.transient import TransientEngine
+from kisim.kicad import link
+from kisim.scope import analysis, channels
+
+pytestmark = needs_kicad
+
+EXAMPLES = Path(__file__).parents[2] / "examples"
+
+
+def _circuit(name: str):
+    with open_kicad(EXAMPLES / name / f"{name}.kicad_sch") as kicad:
+        snapshot = link.read(kicad.get_schematic())
+    # As on Start: stock parts added or replaced by hand get KiSim's fields
+    added = convert.missing_fields(snapshot.parts)
+    parts = [
+        dataclasses.replace(p, fields={**p.fields, **added[p.uuid]}) if p.uuid in added else p
+        for p in snapshot.parts
+    ]
+    circuit = model.build(parts)
+    return circuit, {c.reference: c for c in circuit.components}
+
+
+def _one(parts, prefix):
+    """The only part whose reference starts with `prefix`, however the sheet was annotated."""
+    (found,) = [c for reference, c in parts.items() if reference.rstrip("0123456789") == prefix]
+    return found
+
+
+def _click(engine, component, state):
+    state = component.kind.click(state)
+    engine.set_input(component.uuid, state)
+    return state
+
+
+def test_ac_dc_blinker_rectifies_regulates_and_blinks():
+    """Switched on, the rectified rail charges, the zener regulates it and the two LEDs blink in
+    turn. As the notes warn, the empty capacitor's surge at switch-on can blow the fuse, by
+    chance; then it is replaced, as a user would."""
+    circuit, parts = _circuit("ac_dc_blinker")
+    assert circuit.timed
+    scope = _one(parts, "SC")
+    found, left_out = channels.sources(scope, circuit)
+    names = [s.name for s in found]
+    assert names[:3] == ["TP1", "TP2", "TP3"] and names[3].startswith("VM") and left_out == 0
+    fuse = _one(parts, "F")
+
+    engine = TransientEngine(circuit, speed=5, watch=channels.watched(found))
+    engine.start()
+    try:
+        switch = _one(parts, "SW")
+        on = _click(engine, switch, switch.kind.initial_input(switch.params))  # the AC on
+        for _ in range(5):
+            time.sleep(0.3)
+            engine.step()
+            if not engine.inputs()[fuse.uuid]:
+                break
+            _click(engine, fuse, True)  # blown by the surge: replace it
+        assert not engine.inputs()[fuse.uuid], "the fuse kept blowing at switch-on"
+        started = engine.time
+        leds = {c.params["color"]: c for c in parts.values() if c.kind.role == "led"}
+        lit = {color: [] for color in ("red", "green")}
+        rails = []
+        end = time.monotonic() + 4  # 20 simulated seconds
+        while time.monotonic() < end:
+            time.sleep(0.1)
+            engine.step()
+            values, volts = engine.read(), engine.voltages()
+            if engine.time > started + 2:  # once C1 has charged
+                rails.append((volts["/DCP"], volts["/VREG"]))
+                for color, seen in lit.items():
+                    seen.append(values[leds[color].uuid]["i"] > 5e-3)
+        assert rails, "no samples after C1 charged"
+        # VREG sits near the zener's 9.1 V, but sags to about 7.9 V at the bottom of DCP's ripple
+        # while an LED is lit: R1 (100 ohm) then passes less than the LED takes
+        assert all(9 < dc < 11.5 and 7.5 < reg < 9.6 for dc, reg in rails), (
+            f"rails out of range: {rails[:3]}..., fuse blown: {engine.inputs()[fuse.uuid]}"
+        )
+        for color, seen in lit.items():
+            assert any(seen) and not all(seen), f"the {color} LED does not blink"
+        assert any(a != b for a, b in zip(lit["red"], lit["green"]))  # in turn
+
+        # The scope's differential probe sees the 12 V, 50 Hz AC
+        record = engine.capture.record(engine.time - 0.2)
+        ac = [a - b for a, b in zip(record.values["/AC1"], record.values["/AC2"])]
+        measured = analysis.measure(record.times, ac)
+        assert measured["freq"] == pytest.approx(50, rel=0.02)
+        assert measured["max"] == pytest.approx(12, rel=0.05)
+
+        assert engine.inputs()[fuse.uuid] is False, "the fuse blew once C1 had charged"
+
+        # The switch turns the AC off: the rail falls and the blinking stops
+        _click(engine, switch, on)
+        time.sleep(2)
+        engine.step()
+        assert engine.voltages()["/VREG"] < 3
+    finally:
+        engine.stop()
+
+
+def test_scope_bench_shows_its_four_inputs():
+    circuit, parts = _circuit("scope_bench")
+    found, _ = channels.sources(parts["SC1"], circuit)
+    assert [s.name for s in found] == ["A", "B", "C", "D"]
+    engine = TransientEngine(circuit, watch=channels.watched(found))
+    engine.start()
+    try:
+        time.sleep(0.4)
+        engine.step()
+        record = engine.capture.record(engine.time - 0.01)
+        by_name = {s.name: analysis.measure(record.times, record.values[s.plus]) for s in found}
+        assert by_name["A"]["freq"] == pytest.approx(1000, rel=0.02)
+        assert by_name["A"]["pp"] == pytest.approx(5, rel=0.02)
+        assert 4.5 < by_name["B"]["pp"] < 5  # the RC filter (0.1 ms) rounds its edges
+        assert by_name["C"]["max"] > 4 and by_name["C"]["min"] < -4  # the inductor kicks back
+        assert by_name["D"]["freq"] == pytest.approx(3000, rel=0.02)
+        assert by_name["D"]["pp"] == pytest.approx(2, rel=0.1)  # half of the 2 V sine
+    finally:
+        engine.stop()
+
+
+def _kinds(parts, role):
+    """The parts of a role, such as "led", in order of reference."""
+    return [c for _, c in sorted(parts.items()) if c.kind.role == role]
+
+
+def test_dc_parts_respond_to_clicks():
+    """Each part does what the sheet's notes say. Parts are found by what they are and what
+    they connect to, not by reference, so re-annotating the sheet does not break this."""
+    circuit, parts = _circuit("dc_parts")
+    assert not circuit.timed
+    engine = Engine(circuit)
+    state = dict(engine.inputs())
+    (power,) = _kinds(parts, "switch")
+    (fuse,) = _kinds(parts, "fuse")
+    (lamp,) = _kinds(parts, "lamp")
+    (pot,) = _kinds(parts, "potentiometer")
+    (changeover,) = _kinds(parts, "changeover")
+    (buzzer,) = _kinds(parts, "buzzer")
+    leds = {led.params["color"]: led for led in _kinds(parts, "led")}
+    red, green = leds["red"], leds["green"]
+    # Of the two push buttons, one feeds the buzzer and the other overloads the battery
+    (buzz,) = [b for b in _kinds(parts, "button") if buzzer.nets[0] in b.nets]
+    (overload,) = [b for b in _kinds(parts, "button") if b is not buzz]
+
+    def solve():
+        engine.step()
+        state.update(engine.inputs())
+        return engine.read(), engine.voltages()
+
+    def click(component):
+        state[component.uuid] = _click(engine, component, state[component.uuid])
+
+    def lit(led, values):
+        return values[led.uuid]["i"] > 1e-3
+
+    values, volts = solve()
+    assert volts["/RAIL"] == pytest.approx(0, abs=0.01)  # the power switch starts open
+    click(power)
+    values, volts = solve()
+    assert volts["/RAIL"] == pytest.approx(9, abs=0.1)
+    assert volts["/ZEN"] == pytest.approx(5.1, abs=0.2)  # the zener holds it
+    assert volts["/ISRC"] == pytest.approx(2.2, rel=0.02)  # 1 mA through 2.2 kohm
+    brightness = [abs(values[lamp.uuid]["i"])]  # the pot starts halfway: the MOSFET is off
+    for _ in range(5):
+        click(pot)
+        values, _ = solve()
+        brightness.append(abs(values[lamp.uuid]["i"]))
+    assert brightness[0] < 1e-3 and brightness[-1] > 0.05
+    assert brightness == sorted(brightness)  # brighter at each click
+
+    before = lit(red, values), lit(green, values)
+    assert before[0] != before[1]  # one LED or the other
+    click(changeover)
+    values, _ = solve()
+    assert (lit(red, values), lit(green, values)) == (before[1], before[0])
+
+    click(buzz)
+    values, _ = solve()
+    assert values[buzzer.uuid]["on"] == 1.0
+
+    click(overload)
+    values, volts = solve()
+    assert state[fuse.uuid] is True  # blown
+    assert volts["/RAIL"] < 0.5
+    click(overload)
+    click(fuse)  # replaced
+    values, volts = solve()
+    assert volts["/RAIL"] == pytest.approx(9, abs=0.1)
+
+
+@pytest.mark.parametrize("name", sorted(p.name for p in EXAMPLES.iterdir() if p.is_dir()))
+def test_each_sheet_is_titled_dated_and_its_notes_name_its_parts(name):
+    """Renumbering a sheet must not leave its notes pointing at the wrong parts."""
+    with open_kicad(EXAMPLES / name / f"{name}.kicad_sch") as kicad:
+        schematic = kicad.get_schematic()
+        title = schematic.get_title_block()
+        references = {symbol.reference for symbol in schematic.get_symbols()}
+        texts = [
+            t.value
+            for t in schematic.get_items(types=[KiCadObjectType.KOT_SCH_TEXT])
+            if t.value.startswith("KiSim example: ")
+        ]
+    assert title.title and title.date and title.revision
+    (notes,) = texts
+    named = set(re.findall(r"\b(?:BT|BZ|LP|RV|SC|SW|TP|VM|[CDFILQRV])\d+\b", notes))
+    assert named and named <= references, f"not on the sheet: {named - references}"
+
+
+def test_led_button_lights_while_pressed_and_dims_with_a_larger_resistor():
+    circuit, parts = _circuit("led_button")
+    (button,), (led,), (resistor,) = (
+        _kinds(parts, "button"), _kinds(parts, "led"), _kinds(parts, "resistor")
+    )  # fmt: skip
+    engine = Engine(circuit)
+
+    def current():
+        engine.step()
+        return engine.read()[led.uuid]["i"]
+
+    assert current() < 1e-6
+    state = _click(engine, button, engine.inputs()[button.uuid])
+    lit = current()
+    assert lit > 5e-3
+    _click(engine, button, state)
+    assert current() < 1e-6
+    resistor.params["ohms"] = 1000.0  # as the notes suggest trying
+    engine = Engine(circuit)
+    _click(engine, button, engine.inputs()[button.uuid])
+    assert 1e-3 < current() < lit / 2
