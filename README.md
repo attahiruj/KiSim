@@ -8,8 +8,11 @@ Needs KiCad 11. Developed and tested on Linux; not tested on Windows or macOS.
 
 ## Install
 
-First tick **Preferences > Plugins > Enable KiCad API** in KiCad. Then either:
+First tick **Preferences > Plugins > Enable KiCad API** in KiCad. Then use one of these:
 
+- **From PyPI:** `uvx kisim install`, or `pip install kisim` and then `kisim install`. This copies
+  the plugin into KiCad's plugin folder. Run it again with a newer version to update, and
+  `kisim uninstall` to remove it.
 - **From a package:** in the KiCad project manager, open **Plugin and Content Manager**, click
   **Install from File...**, choose `KiSim-<version>-pcm.zip` and apply. (To build the zip:
   `.venv/bin/python tools/package.py`.)
@@ -70,10 +73,10 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 
 ## More
 
-- [docs/oscilloscope.md](docs/oscilloscope.md): every scope control, gesture and key
-- [docs/parts.md](docs/parts.md): clickable parts, probes, supported symbols and KiSim's fields
-- [docs/development.md](docs/development.md): tests, code layout, adding a part, examples
+- [docs/oscilloscope.md](https://github.com/attahiruj/KiSim/blob/main/docs/oscilloscope.md): every scope control, gesture and key
+- [docs/parts.md](https://github.com/attahiruj/KiSim/blob/main/docs/parts.md): clickable parts, probes, supported symbols and KiSim's fields
+- [docs/development.md](https://github.com/attahiruj/KiSim/blob/main/docs/development.md): tests, code layout, adding a part, examples
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](https://github.com/attahiruj/KiSim/blob/main/LICENSE).

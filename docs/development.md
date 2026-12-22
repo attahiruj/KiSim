@@ -11,6 +11,9 @@
   folder, KiSim points the library at the new place on its next run. A `KiSim` library you
   added yourself is left alone. Installing the package later replaces the `KiSim` row with
   `PCM_KiSim`.
+- `kisim install`, from PyPI, copies the plugin to `kisim` in KiCad's plugin folder, where it
+  behaves as a linked folder does. It leaves a linked folder alone, and refuses while the package
+  is installed, as KiCad would then show KiSim twice.
 - `tools/package.py` writes the package to `dist/` and checks it with kicad-python's package
   validator.
 
@@ -27,8 +30,26 @@ Headless KiCad takes no clicks, so try anything about clicking or selecting in K
 Tests of KiSim's own windows open them for a moment, and are skipped without a display. The code
 is formatted with `ruff format`.
 
-To release, raise `__version__` in `kisim/__init__.py` and run `tools/package.py`. It prints
-the archive's SHA-256 and sizes, which a PCM repository lists alongside its download URL.
+## Releasing
+
+1. Run the tests on a machine with KiCad 11. GitHub has no KiCad, so it skips those that need it.
+2. Raise `__version__` in `kisim/__init__.py`, commit and push.
+3. Tag that commit and push the tag:
+
+   ```sh
+   git tag v0.3.6 && git push origin v0.3.6
+   ```
+
+`.github/workflows/release.yml` then checks that the tag matches `__version__`, runs the tests,
+publishes to PyPI, and makes a GitHub release with the PyPI files and the Plugin and Content
+Manager zip. A version can be uploaded to PyPI only once, so a mistake needs a new version.
+
+PyPI trusts the workflow itself, so there is no token to store. That is set up once, at
+<https://pypi.org/manage/account/publishing/>: project `kisim`, owner `attahiruj`, repository
+`KiSim`, workflow `release.yml`, environment `pypi`.
+
+`tools/package.py` prints the zip's SHA-256 and sizes, which a PCM repository lists alongside its
+download URL.
 
 ## Layout
 
@@ -38,10 +59,13 @@ requirements.txt       what KiCad installs into the plugin's environment
 actions/               the scripts KiCad runs; each only calls kisim.actions
 resources/icons/       toolbar icons
 resources/symbols/     KiSim's symbol library, with the oscilloscope
+pyproject.toml         the PyPI package, and settings for the development tools
+.github/workflows/     tests on each push, and releases on each version tag
 tools/package.py       builds the package for KiCad's Plugin and Content Manager
 tools/make_examples.py builds the example schematics through a headless KiCad
 kisim/
   actions.py           what each toolbar action does
+  cli.py               the PyPI package's `kisim install` command
   circuit/             schematic data, units, errors, and the circuit model
   library/             one module per kind of part, by category
     kind.py            the interface every kind implements

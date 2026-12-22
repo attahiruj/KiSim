@@ -1,5 +1,65 @@
-# KiSim is a KiCad plugin, not an installed package: KiCad reads plugin.json and
-# requirements.txt. This file only configures the development tools.
+# KiSim is a KiCad plugin: KiCad reads plugin.json and requirements.txt. The PyPI package built
+# from this file carries the plugin, and a `kisim` command that copies it into KiCad.
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kisim"
+dynamic = ["version"]
+description = "Interactive circuit simulation inside the KiCad schematic editor"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Attahiru Jibril" }]
+keywords = ["kicad", "simulation", "schematic", "oscilloscope", "ngspice"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
+# None: `kisim install` needs only the standard library, and KiCad installs requirements.txt
+# into the plugin's own environment.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/attahiruj/KiSim"
+Issues = "https://github.com/attahiruj/KiSim/issues"
+
+[project.scripts]
+kisim = "kisim.cli:main"
+
+[tool.hatch.version]
+path = "kisim/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kisim"]
+
+# What the plugin needs beside the kisim package; kisim/cli.py puts them back together
+[tool.hatch.build.targets.wheel.force-include]
+"plugin.json" = "kisim/_plugin/plugin.json"
+"requirements.txt" = "kisim/_plugin/requirements.txt"
+"LICENSE" = "kisim/_plugin/LICENSE"
+"actions" = "kisim/_plugin/actions"
+"resources" = "kisim/_plugin/resources"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/kisim",
+    "/actions",
+    "/resources",
+    "/plugin.json",
+    "/requirements.txt",
+    "/requirements-dev.txt",
+    "/tests",
+    "/tools",
+    "/examples",
+    "/docs",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
