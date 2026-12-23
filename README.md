@@ -8,24 +8,32 @@ Needs KiCad 11. Developed and tested on Linux; not tested on Windows or macOS.
 
 ## Install
 
-First tick **Preferences > Plugins > Enable KiCad API** in KiCad. Then use one of these:
+1. Download `KiSim-<version>-pcm.zip` from the
+   [latest release](https://github.com/attahiruj/KiSim/releases/latest). Do not unzip it.
+2. In KiCad's main window, open **Plugin and Content Manager**, click **Install from File...**,
+   choose the zip and apply.
+3. Tick **Preferences > Plugins > Enable KiCad API**.
+4. Restart KiCad and open a schematic.
+
+A **Start / Stop** button (a red LED with a face) appears at the right of the top toolbar. The
+oscilloscope symbol is `PCM_KiSim:Oscilloscope` when installed from the zip, or
+`KiSim:Oscilloscope` otherwise.
+
+### Other ways to install
+
+Use only one way at a time. Each still needs steps 3 and 4 above.
 
 - **From PyPI:** `uvx kisim install`, or `pip install kisim` and then `kisim install`. This copies
   the plugin into KiCad's plugin folder. Run it again with a newer version to update, and
   `kisim uninstall` to remove it.
-- **From a package:** in the KiCad project manager, open **Plugin and Content Manager**, click
-  **Install from File...**, choose `KiSim-<version>-pcm.zip` and apply. (To build the zip:
-  `.venv/bin/python tools/package.py`.)
 - **From this folder, for development:**
   `ln -s "$PWD" ~/.local/share/kicad/11.0/plugins/kisim`
 
-Restart KiCad and open a schematic. A **Start / Stop** button (a red LED with a face) appears at
-the right of the top toolbar. The oscilloscope symbol is `PCM_KiSim:Oscilloscope` when installed
-from a package, or `KiSim:Oscilloscope` otherwise.
-
 ## Quick start
 
-Open `examples/led_button/led_button.kicad_pro` and its schematic, then:
+The examples are not in the plugin zip:
+[download this repository](https://github.com/attahiruj/KiSim/archive/refs/heads/main.zip) and
+unzip it. Open `examples/led_button/led_button.kicad_pro` and its schematic, then:
 
 1. Click **Start / Stop**. A small floating window appears with pause, restart, stop and
    settings (⚙) buttons.
