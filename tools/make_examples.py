@@ -489,6 +489,61 @@ EXAMPLES = [
         notes_at=(8, 39),
         date="2026-12-24",
     ),
+    Example(
+        "arduino_nightlight",
+        "Arduino Uno: a night light with a serial port",
+        "KiSim example: a night light, run by an Arduino Uno with a real sketch\n"
+        "\n"
+        "U1 runs nightlight/nightlight.ino, compiled to the .hex file beside it. The board has\n"
+        "its own supply, as from USB, and gives 5 V to the light sensor.\n"
+        "\n"
+        "Press Start, then:\n"
+        "- Click - on the photoresistor R2 to make it darker: D1 lights, brighter at each click.\n"
+        "- The scope shows how: TP1 is the pin's PWM, wider the darker it is. TP2 is the sensor.\n"
+        "- Click SW1 to press the button, and again to let go: the light goes off, or on again.\n"
+        "- Click U1 for its window: its serial port reports twice a second. Type - and press\n"
+        "  Enter for off, + for on. Load program... runs another .hex, .elf or .bin file.\n"
+        "\n"
+        "To change the sketch: edit it in the Arduino IDE, then Sketch > Export Compiled Binary,\n"
+        "and choose the .hex file that makes. From then on KiSim loads it at each export.",
+        [
+            P(
+                "MCU_Module:Arduino_UNO_R3",
+                "U1",
+                (44, 26),
+                {"+5V": "5V", "A0": "SENSOR", "D9": "LIGHT", "D2": "BUTTON", "6": GROUND},
+                fields={"KiSim.Firmware": "nightlight/nightlight.ino.hex"},
+            ),
+            P("Device:R", "R1", (62, 14.5), {"1": "5V", "2": "SENSOR"}, "10k"),
+            P("Device:R_Photo", "R2", (62, 23), {"1": "SENSOR", "2": GROUND}, "GL5528"),
+            P("Connector:TestPoint", "TP2", (57, 16), {"1": "SENSOR"}, "SENSOR"),
+            P("Switch:SW_Push", "SW1", (22, 24.5), {"1": "BUTTON", "2": GROUND}, "Light", turn=270),
+            P("Device:R", "R3", (30, 31.5), {"1": "LIGHT", "2": "LED"}, "330"),
+            P("Device:LED", "D1", (30, 35.5), {"A": "LED", "K": GROUND}, "LED white", turn=90),
+            P("Connector:TestPoint", "TP1", (34, 27), {"1": "LIGHT"}, "LIGHT"),
+            P(
+                "KiSim:Oscilloscope",
+                "SC1",
+                (80, 21.5),
+                {"A": None, "B": None, "C": None, "D": None},
+                "Oscilloscope",
+            ),
+        ],
+        wires=[
+            ["U1.+5V", (46, 12), (62, 12), "R1.1"],
+            ["R1.2", "R2.1"],
+            ["U1.A0", (54, 26), (54, 18), (62, 18)],
+            ["TP2.1", (57, 18)],
+            ["U1.D2", (22, 22), "SW1.1"],
+            ["U1.D9", (30, 29), "R3.1"],
+            ["TP1.1", (34, 29)],
+            ["R3.2", "D1.A"],
+        ],
+        grounds=["U1.6", "R2.2", "SW1.2", "D1.K"],
+        labels=[("5V", (50, 12)), ("BUTTON", (28, 22)), ("SENSOR", (58, 18)), ("LIGHT", (35, 29))],
+        notes_at=(8, 52),
+        date="2026-12-24",
+    ),
 ]
 
 
@@ -655,6 +710,12 @@ def build(example: Example, folder: Path) -> None:
         snapshot = link.read(schematic)
         additions = convert.missing_fields(snapshot.parts)
         link.add_fields(schematic, additions)
+        ours = {
+            symbol.id.value: {k: v for k, v in part.fields.items() if k.startswith("KiSim.")}
+            for symbol in schematic.get_symbols()
+            if (part := by_reference.get(symbol.reference))
+        }
+        link.set_fields(schematic, {u: f for u, f in ours.items() if f}, "Set KiSim's fields")
         snapshot = link.read(schematic)
         _check(example, snapshot, expected, {text for text, _ in labels} | {GROUND})
         model.build(snapshot.parts)  # raises with what to fix

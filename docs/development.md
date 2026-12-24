@@ -64,7 +64,7 @@ pyproject.toml         the PyPI package, and settings for the development tools
 tools/package.py       builds the package for KiCad's Plugin and Content Manager
 tools/make_examples.py builds the example schematics through a headless KiCad
 tools/benchmark.py     how fast circuits with chips run
-native/                C code that makes circuits with chips faster; optional
+native/                C code for microcontrollers, which also makes other chips faster
 kisim/
   actions.py           what each toolbar action does
   cli.py               the PyPI package's `kisim install` command
@@ -78,22 +78,26 @@ kisim/
     checks.py          checks a kind against the interface
     user.py            parts from the user's own files
     chip.py            what parts with a behaviour of their own share, such as digital sensors
-    sources/  passives/  semiconductors/  indicators/  inputs/  sensors/  instruments/
+    sources/  passives/  semiconductors/  indicators/  inputs/  sensors/  mcus/
+    instruments/
   logic/               behaviour models: events in simulated time, pins and digital nets
     model.py           what a chip's behaviour is written with
     bench.py           tries a model by itself
   engine/              solvers: DC steady states, and real-time transients (ngspice)
     cosim.py           runs chips' models beside ngspice, on one clock
-    native.py          finds KiSim's compiled code, if any
+  mcu/                 microcontrollers: program files, and the processors that run them
+  native.py            finds KiSim's compiled code, if any
   scope/               the oscilloscope's recording, trigger, measurements and settings
   kicad/               reading the schematic and drawing on it, and adding KiSim's library
   ui/
     panel.py           the floating window, with its settings
     scope.py           the oscilloscope's window
+    mcu.py             a microcontroller's window, with its serial monitor
     entry.py           the box for typing a part's value
     taps.py            counting quick clicks, by reading the mouse
   session/
     app.py             a running simulation: clicks in, values out
+    programs.py        the programs of the microcontrollers: their files and windows
     run_settings.py    speed, step and start paused, kept between runs
     state.py           the state file, which Pause, Stop and the toolbar button go through
 tests/                 mirrors kisim/; shared helpers in tests/support
@@ -111,6 +115,7 @@ Write only what is new about the part:
 | One step of behaviour | A subclass that overrides that method | `Pmos` beside `Nmos` in `semiconductors/mosfet.py` |
 | What it senses, answering as others do | A subclass of `AnalogOutput` or `Resistive` | `sensors/thermistor.py` |
 | What it does over time, such as a protocol | A subclass of `Chip` with a `Model` | `sensors/humidity.py` |
+| It is a microcontroller | A row in `mcus/avr.py`, or a `Cpu` | [A microcontroller](#a-microcontroller) |
 | Everything | A subclass of `Kind` | `inputs/potentiometer.py` |
 
 ### A new part number
@@ -198,21 +203,37 @@ ngspice's time steps are cut to end where a pin changes. A chip sees the circuit
 change up to one step late, 100 µs at most unless the step is set otherwise. Nets with only chips
 and pull-up resistors on them do without ngspice, which is far faster, unless a scope watches them.
 
-Many changing pins are slow in Python. The compiled code does the busiest part in C.
+Many changing pins are slow in Python. The compiled code does the busiest part in C. A processor runs
+beside the models as a `Runner` (`logic/scheduler.py`), up to each next event or its own next pin change.
 
 ### Compiled code
 
-`native/` is a package of its own, `kisim-native`, which KiSim uses if it is installed. It is not on
-PyPI yet, so it is not in `requirements.txt`: everything works without it, more slowly. To build it
-you need a C compiler:
+`native/` is C code that KiSim's packages carry compiled, in `kisim/compiled/`. Microcontrollers need
+it; other chips only run faster with it. To build it for your computer you need git and a C compiler:
 
 ```sh
-.venv/bin/pip install ./native
+.venv/bin/python native/build.py
 .venv/bin/python tools/benchmark.py
 ```
 
-`KISIM_NATIVE=/path/to/kisim.so` uses a library you compiled yourself instead. Run the tests both
-with it and without, as each way has its own code in `engine/ngspice.py`.
+The first time it fetches simavr, the AVR simulator, at a fixed commit, and applies the fixes in
+`native/patches/`. `KISIM_NATIVE=/path/to/another.so` uses another build. Run the tests both with it
+and without (`KISIM_NATIVE=none`), as each way has its own code in `engine/ngspice.py`. When you
+change what Python calls, raise `VERSION` in `native/kisim.c` and `kisim/native.py`.
+
+### A microcontroller
+
+`Mcu` (`library/mcus/mcu.py`) is a `Chip` that runs a program. It has the pins, supplies, program,
+serial port and window, whatever the make.
+
+- **Another chip or board of a make KiSim has** is a row in `library/mcus/avr.py`: its symbols, its
+  pins (each with the datasheet's name first, then the symbol's), its memory and its clock. An AVR
+  core other than those in `native/simavr/sim_core_decl.h` also goes there and in `native/build.py`.
+- **Another make** is a `Cpu` (`mcu/cpu.py`) on a simulator of its own, as `mcu/avr.py` is on simavr,
+  and a subclass of `Mcu` with `cpu()` and `check()`.
+
+`tests/support/firmware/` has a sketch that exercises what a processor must get right, and a script
+that compiles it.
 
 ### A new kind
 

@@ -15,7 +15,8 @@ While KiSim runs, a small window floats at the top right of the screen. Drag it 
 - **Restart** starts again as if just started: switches open, fuses whole, potentiometers back
   where they were set, sources back to their value, and a run over time back to 0 s. Open scopes keep
   their settings.
-- **Stop** closes the window and puts the schematic back exactly as it was. The toolbar's
+- **Stop** closes the window and puts the schematic back exactly as it was, but for a
+  [microcontroller's program](microcontrollers.md) chosen during the run, which it keeps. The toolbar's
   **Start / Stop** button also stops a run.
 - **⚙ Settings** opens a section under the icons:
   - **Speed**: simulated time per real second, from 0.01× to 10×, or Fastest. It changes at
@@ -139,6 +140,8 @@ you can undo with Ctrl+Z:
 | `Device:Thermistor_NTC`, `_US` | NTC thermistor, using the Value as its resistance at 25 °C (`10k`), B 3950 |
 | `Device:R_Photo` | Photoresistor, a GL5528 at 100 lux, or a GL5516 if the Value says so |
 | `Sensor:DHT11`, `Sensor:AM2302` (a DHT22) | Temperature and humidity sensor with its one-wire reply, for a chip to read. Needs a pull-up resistor |
+| `MCU_Module:Arduino_UNO_R3`, `_R2`, `Arduino_Nano_v3.x`, `v2.x`, `MCU_Microchip_ATmega:ATmega328P` variants | [Microcontroller](microcontrollers.md), running your program |
+| `Device:Crystal`, `Crystal_Small` | Nothing: a microcontroller's clock is a setting |
 | `Switch:SW_Push` | Push button, toggling |
 | `Switch:SW_SPST`, `SW_DIP_x01` | Switch, starting open |
 | `Switch:SW_SPDT`, `SW_Push_SPDT` | Changeover switch, starting on A |
@@ -171,6 +174,7 @@ tune a part, stop, edit its fields in its Properties, and start again. For other
 | NTC thermistor | `KiSim.Role=thermistor`, `KiSim.Beta=3950`, optionally `KiSim.Temperature=25`. The Value is the resistance at 25 °C. |
 | Photoresistor | `KiSim.Role=photoresistor`, `KiSim.Part=GL5528` or `GL5516`, optionally `KiSim.Light=100` (lux) |
 | DHT sensor | `KiSim.Role=dht`, `KiSim.Part=DHT11` or `DHT22`, optionally `KiSim.Temperature=25`, `KiSim.Humidity=50`. Pins `VDD`, `DATA`, `GND`. |
+| Microcontroller | `KiSim.Role=avr`, `KiSim.Part=ATmega328P`, `Arduino Uno` or `Arduino Nano`, `KiSim.Firmware` with the program's file, optionally `KiSim.Clock=16MHz` |
 | Push button | `KiSim.Role=button`, `KiSim.Mode=toggle` |
 | Switch | `KiSim.Role=switch` |
 | Changeover switch | `KiSim.Role=changeover`. Pins `A`, `B` (common), `C`. |

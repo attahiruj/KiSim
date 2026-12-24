@@ -51,6 +51,9 @@ what to fix.
   one.
 - **Set what sensors sense**: − and + change the temperature or light of LM35, TMP36 and MCP9700
   sensors, thermistors and photoresistors.
+- **Run your own program** on an Arduino Uno or Nano, or an ATmega328P: click it during a run, load
+  the `.hex` file the Arduino IDE exports, and use its serial monitor. See
+  [docs/microcontrollers.md](https://github.com/attahiruj/KiSim/blob/main/docs/microcontrollers.md).
 - **Probe** by clicking a wire or part, or place test points and voltmeters to see values on the
   sheet.
 - **Use the oscilloscope**: up to 8 channels, trigger, autoset, cursors, math, XY and CSV export.
@@ -71,6 +74,7 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 | `ac_dc_blinker` | 12 V AC rectified, smoothed and regulated, blinking two LEDs. The fuse may blow by itself at switch-on, from the capacitor's charging surge; click it to replace it. |
 | `scope_bench` | The oscilloscope with four wired inputs: pulse, RC filter, RL kickback and sine |
 | `dc_parts` | Clickable parts at DC: switches, a battery and a current source to adjust, a potentiometer dimming a lamp through a MOSFET, a buzzer, a zener and a fuse to blow |
+| `arduino_nightlight` | An Arduino Uno running a real sketch: it dims an LED by a photoresistor, answers a button and talks on its serial port |
 | `sensors` | A night light on a photoresistor, an LM35 and a thermistor to warm and cool, and a DHT11 sending its bits to the scope |
 
 ## Limits
@@ -80,11 +84,13 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 - Very small steps, such as for a megahertz pulse, run slower than real time.
 - Models are simple: lamps and buzzers are fixed resistances, and MOSFETs have no body diode.
 - Wiring and value changes on the sheet during a run take effect at the next Start.
+- Microcontrollers need compiled code, which KiSim's packages have for Linux on x86-64.
 - Quick clicks, and double-clicking a value to type one, work on Linux only.
 
 ## More
 
 - [docs/oscilloscope.md](https://github.com/attahiruj/KiSim/blob/main/docs/oscilloscope.md): every scope control, gesture and key
+- [docs/microcontrollers.md](https://github.com/attahiruj/KiSim/blob/main/docs/microcontrollers.md): Arduino and AVR programs, the serial monitor, what is simulated
 - [docs/parts.md](https://github.com/attahiruj/KiSim/blob/main/docs/parts.md): clickable parts, probes, supported symbols and KiSim's fields
 - [docs/development.md](https://github.com/attahiruj/KiSim/blob/main/docs/development.md): tests, code layout, adding a part, examples
 
