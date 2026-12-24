@@ -33,6 +33,13 @@ class Kind:
     # True for probes, which a scope with no inputs wired shows instead, one channel each
     traceable = False
 
+    # True for a light. Its results() give "glow", which over time follows its mean current since
+    # it was last drawn, as an eye does, so that a flickering one is dimmer
+    glows = False
+    # True for a part with a program and a serial port, which gets a window for them, opened by
+    # clicking it. Its params have "program", a kisim.mcu.program.Program
+    programmable = False
+
     # --- How it looks during a run. Only parts that are clicked or that change look need this.
     body_mm = 0.0  # half the body length of KiSim's own drawing; 0 keeps the user's drawing
     # The drawing runs along x from the first of these pins to the second (see library.sketch)
@@ -53,6 +60,10 @@ class Kind:
         """The KiSim fields for a stock `symbol`, such as "Device:R", with this Value and
         Sim.Params, or None if they say too little to go on. Includes KiSim.Role."""
         return {"KiSim.Role": self.role}
+
+    def pins_for(self, name: str = "") -> tuple[tuple[str, ...], ...]:
+        """`pins`, for one of the kind's stock symbols or part numbers, where those differ."""
+        return self.pins
 
     def nets(self, part: Part) -> tuple[str, ...]:
         """The net of each pin, in the order of `pins`. "" means ground, filled in once it is

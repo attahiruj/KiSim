@@ -42,6 +42,7 @@ def glow(current: float) -> float:
 
 class Led(Kind):
     role = "led"
+    glows = True
     pins = (("A",), ("K",))
     stock = frozenset(
         {"Device:LED", "Device:LED_Small", "Device:LED_Filled", "Device:LED_Small_Filled"}

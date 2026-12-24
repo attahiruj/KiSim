@@ -14,6 +14,7 @@ HALO_RADIUS = 1.6  # body units
 
 class Lamp(Kind):
     role = "lamp"
+    glows = True
     pins = (("+", "1"), ("-", "2"))
     stock = frozenset({"Device:Lamp"})
     body_mm = 2.54  # the stock Device:Lamp's radius

@@ -87,6 +87,10 @@ class TransientEngine:
         self._got = threading.Event()
         self._snapshot: dict[str, float] = {}
         self._columns: _Columns | None = None
+        # Each light's amps, added up over the time since step() last looked, and their mean then
+        self._light_sums: list[float] = []
+        self._light_from = 0.0
+        self._light_means: dict[int, float] = {}
         self._chip_volts: dict[str, float] = {}  # of the nets the chips need, at the latest step
         self._failure: str | None = None
         self.time = 0.0  # simulated seconds at the latest step
@@ -217,9 +221,12 @@ class TransientEngine:
                 )
             else:
                 currents = (0.0,) * len(component.nets)
-            self._results[component.uuid] = component.kind.results(
-                currents, voltages, component.params
-            )
+            found = component.kind.results(currents, voltages, component.params)
+            if i in self._light_means:
+                mean = (self._light_means[i], *currents[1:])
+                seen = component.kind.results(mean, voltages, component.params)
+                found = {**found, "glow": seen["glow"]}
+            self._results[component.uuid] = found
         for uuid, state in list(self._states.items()):
             component = self._components[self._index[uuid]]
             settled = component.kind.settle(state, self._results[uuid], component.params)
@@ -262,6 +269,7 @@ class TransientEngine:
             for command in component.kind.apply_input(str(i), state, component.params):
                 self._spice.command(command)
         self._columns = None
+        self._light_from, self._light_means = 0.0, {}
         self._snapshot = {}
         self._failure = None
         self.time = 0.0
@@ -281,9 +289,15 @@ class TransientEngine:
                     data,
                     [self._nodes[n] for n in self.capture.nets],
                     {net: self._nodes[net] for net in needs},
+                    [i for i, c in enumerate(self._components) if c.kind.glows],
                 )
+                self._light_sums = [0.0] * len(self._columns.lights)
             columns = self._columns
             now = vectors[columns.time].contents.creal
+            if columns.lights:
+                since = now - self.time
+                for k, (_, c) in enumerate(columns.lights):
+                    self._light_sums[k] += abs(vectors[c].contents.creal) * since
             self.time = now
             if columns.watched:
                 self.capture.append(
@@ -298,6 +312,14 @@ class TransientEngine:
                 self._snapshot = {
                     name: vectors[c].contents.creal for name, c in columns.every.items()
                 }
+                if columns.lights and now > self._light_from:
+                    seconds = now - self._light_from
+                    self._light_means = {
+                        i: total / seconds
+                        for (i, _), total in zip(columns.lights, self._light_sums)
+                    }
+                    self._light_sums = [0.0] * len(columns.lights)
+                    self._light_from = now
                 self._want.clear()
                 self._got.set()
 
@@ -327,7 +349,14 @@ class TransientEngine:
 class _Columns:
     """Where each vector sits in ngspice's per-step data, found from the first step."""
 
-    def __init__(self, data: VecValuesAll, watched_nodes: list[str], chip_nodes: dict[str, str]):
+    def __init__(
+        self,
+        data: VecValuesAll,
+        watched_nodes: list[str],
+        chip_nodes: dict[str, str],
+        lights: list[int],
+    ):
+        """`lights` are the numbers of the parts whose current is averaged."""
         names = [data.vecsa[i].contents.name.decode().lower() for i in range(data.veccount)]
         position = {name: i for i, name in enumerate(names)}
         if "time" not in position:
@@ -335,4 +364,6 @@ class _Columns:
         self.time = position["time"]
         self.every = {name: i for name, i in position.items() if name != "time"}
         self.chips = {net: position[node] for net, node in chip_nodes.items()}
+        currents = [(i, position.get(f"vsense{i}_0#branch")) for i in lights]
+        self.lights = [(i, column) for i, column in currents if column is not None]
         self.watched = [-1 if node == "0" else position.get(node, -1) for node in watched_nodes]

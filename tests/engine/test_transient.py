@@ -161,3 +161,19 @@ def test_speed_changes_without_restarting(engine):
     run_for(engine, 0.8)
     assert engine.time > before  # carried on rather than starting again
     assert engine.rate() == pytest.approx(0.25, rel=0.3)
+
+
+def test_a_flickering_light_is_as_bright_as_its_mean_current():
+    lamp = part(
+        "LP1", "5V 100mA", {"Role": "lamp", "V": "5", "I": "0.1"}, ("1", "", "IN"), ("2", "", "GND")
+    )
+    engine = TransientEngine(model.build([sine_source(amplitude="5"), lamp]))
+    engine.start()
+    try:
+        run_for(engine, 0.2)
+        for _ in range(5):
+            run_for(engine, 0.05)
+            glow = engine.read()["uuid-LP1"]["glow"]
+            assert glow == pytest.approx(2 / 3.14159, abs=0.03)  # a rectified sine's mean
+    finally:
+        engine.stop()
