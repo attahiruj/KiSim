@@ -1,0 +1,23 @@
+# KiSim's compiled code, as a package of its own: one wheel for each kind of computer, whatever
+# the version of Python. See "Compiled code" in docs/development.md.
+
+[build-system]
+requires = ["hatchling>=1.27", "setuptools>=70"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kisim-native"
+version = "0.1.0"
+description = "Compiled code that makes KiSim's circuits with digital chips run faster"
+requires-python = ">=3.9"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Attahiru Jibril" }]
+
+[project.urls]
+Homepage = "https://github.com/attahiruj/KiSim"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kisim_native"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]

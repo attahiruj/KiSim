@@ -210,23 +210,39 @@ class _NgSpice:
             self._on_background, None,
         )  # fmt: skip
         self._loaded = False
-        # Called after each accepted time step with the time and the next step's length, from
-        # ngspice's thread. Returns the length to take instead
-        self.on_step: Callable[[float, float], float] | None = None
+        self._on_step: Callable[[float, float], float] | None = None
+        self._step_listener = native.StepListener()  # the same, for compiled code
         self._table: ctypes.Array | None = None
         self._on_sync = _GetSync(self._sync)
         self._on_source = _GetSource(self._source)
 
+    @property
+    def on_step(self) -> Callable[[float, float], float] | None:
+        """Called after each accepted time step with the time and the next step's length, from
+        ngspice's thread. Returns the length to take instead. Set it while ngspice is halted."""
+        return self._on_step
+
+    @on_step.setter
+    def on_step(self, listener: Callable[[float, float], float] | None) -> None:
+        self._on_step = listener
+        compiled = native.library()
+        if compiled is not None:
+            new = native.StepListener(listener) if listener else native.StepListener()
+            compiled.kisim_set_listener(new)
+            self._step_listener = new  # Python frees the last one only now
+
     def follow(self, table: ctypes.Array) -> None:
         """Take the volts of sources marked external, named vx0, vx1..., from `table`, whatever
         they are at each moment. Call before loading a circuit that has them. There is no way
-        back: ngspice crashes if its callbacks are taken away. Calling _sync at every step then
-        slows any later circuit a little, but a run of KiSim's only ever has one circuit."""
+        back: ngspice crashes if its callbacks are taken away. Without compiled code, calling
+        _sync at every step then slows any later circuit a little, but a run of KiSim's only
+        ever has one circuit."""
         self._table = table  # kept, as ngspice only has its address
         compiled = native.library()
         source = self._on_source if compiled is None else compiled.kisim_source
+        sync = self._on_sync if compiled is None else compiled.kisim_sync
         self._lib.ngSpice_Init_Sync(
-            ctypes.cast(source, ctypes.c_void_p), None, self._on_sync,
+            ctypes.cast(source, ctypes.c_void_p), None, ctypes.cast(sync, ctypes.c_void_p),
             ctypes.byref(ctypes.c_int(0)), ctypes.cast(table, ctypes.c_void_p),
         )  # fmt: skip
 
@@ -235,8 +251,8 @@ class _NgSpice:
         return 0
 
     def _sync(self, time_now, step, _old, redo, _ident, location, _user) -> int:
-        listener = self.on_step
-        # Location 0 is after a step was accepted and sent to on_data, before the next one
+        listener = self._on_step
+        # As kisim_sync in native/kisim.c
         if listener is not None and location == 0 and not redo:
             step[0] = listener(time_now, step[0])
         return 0

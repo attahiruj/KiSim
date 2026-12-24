@@ -198,12 +198,21 @@ ngspice's time steps are cut to end where a pin changes. A chip sees the circuit
 change up to one step late, 100 µs at most unless the step is set otherwise. Nets with only chips
 and pull-up resistors on them do without ngspice, which is far faster, unless a scope watches them.
 
-Many changing pins are slow in Python. `native/source.c` does the busiest part in C:
+Many changing pins are slow in Python. The compiled code does the busiest part in C.
+
+### Compiled code
+
+`native/` is a package of its own, `kisim-native`, which KiSim uses if it is installed. It is not on
+PyPI yet, so it is not in `requirements.txt`: everything works without it, more slowly. To build it
+you need a C compiler:
 
 ```sh
-cc -O2 -shared -fPIC -o /tmp/kisim.so native/source.c
-KISIM_NATIVE=/tmp/kisim.so .venv/bin/python tools/benchmark.py
+.venv/bin/pip install ./native
+.venv/bin/python tools/benchmark.py
 ```
+
+`KISIM_NATIVE=/path/to/kisim.so` uses a library you compiled yourself instead. Run the tests both
+with it and without, as each way has its own code in `engine/ngspice.py`.
 
 ### A new kind
 
@@ -237,8 +246,8 @@ The same module also works unchanged from the user's own
 
 ## Examples
 
-`tools/make_examples.py` builds `ac_dc_blinker`, `scope_bench` and `dc_parts` through a headless
-KiCad from a description of each: where its parts sit, the wires between them, and the notes
+`tools/make_examples.py` builds every example but `led_button` through a headless KiCad from a
+description of each: where its parts sit, the wires between them, and the notes
 printed on the sheet, and its revision and date for the title block. `led_button` is drawn by
 hand. The script checks that the wires make the nets intended and that they make a
 circuit. Rebuilding an example overwrites its sheet, so close it in KiCad first. The sheets keep
@@ -256,6 +265,8 @@ notes promise:
 - `scope_bench`: the four inputs show the pulse, the RC filter's rounded edges, the inductor's
   kickback and the sine.
 - `dc_parts`: each switch, button, potentiometer and the fuse does what the notes say.
+- `sensors`: darkness lights the LED, the LM35 and the thermistor follow their temperature, and
+  the DHT11 sends the reading it was set to.
 
 The tests find parts by what they are and what they connect to, such as the red LED or the
 button that feeds the buzzer, rather than by reference, so re-annotating a sheet does not break

@@ -1,0 +1,17 @@
+simavr (at 56ceb63de7a9529f24eddd3f5114c6a38fb3a1ae) converts about six times too fast at the
+ADC prescaler Arduino uses, 128: it keeps twice the prescaler in 8 bits, where 256 becomes 0.
+With this, analogRead() takes 1673 cycles; the ATmega328P takes 13 ADC clocks, 1664.
+Not used yet: for when simavr becomes part of kisim-native. Apply with patch -p1.
+
+--- a/simavr/sim/avr_adc.c
++++ b/simavr/sim/avr_adc.c
+@@ -307,8 +307,8 @@
+ 			AVR_LOG(avr, LOG_TRACE, "ADC: starting at %uKHz\n",
+                                 (avr->frequency >> div) / 13 / 100);
+ 		div = (1 << div);
++                p->current_prescale = div;	// before the next line: it has 8 bits
+ 		div *= (p->first ? 14 : 2);	// first conversion is longer
+-                p->current_prescale = div;
+                 avr_cycle_timer_register(avr, div, avr_adc_convert, p);
+                 p->current_extras.bipolar =
+                         p->bin.reg && avr_regbit_get(avr, p->bin);
