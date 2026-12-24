@@ -67,6 +67,8 @@ class Programs:
                 choose=lambda path, uuid=uuid: self.choose(uuid, path),
                 folder=self._folder,
             )
+            if not self._chosen[uuid]:
+                self.show(uuid)  # nothing to run yet, so ask for it
 
     def show(self, uuid: str) -> None:
         """Open a microcontroller's window, if that part is one."""

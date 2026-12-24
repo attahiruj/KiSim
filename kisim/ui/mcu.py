@@ -31,6 +31,24 @@ HINT = (
 )
 
 
+def ask_program(parent, reference: str, path: Path | None, folder: Path) -> Path | None:
+    """Ask for a compiled program with a file dialog, starting at `path` or else in `folder`."""
+    from tkinter import filedialog
+
+    start = path.parent if path is not None and path.parent.is_dir() else folder
+    found = filedialog.askopenfilename(
+        parent=parent,
+        title=f"Program for {reference}",
+        initialdir=str(start),
+        initialfile=path.name if path is not None and path.exists() else "",
+        filetypes=[
+            ("Compiled programs", " ".join(f"*{s}" for s in SUFFIXES)),
+            ("All files", "*"),
+        ],
+    )
+    return Path(found) if found else None
+
+
 class McuWindow:
     def __init__(
         self, master, reference: str, about: str, program: Program,
@@ -174,20 +192,9 @@ class McuWindow:
             self._state.configure(text=state, fg=color)
 
     def _ask(self) -> None:
-        from tkinter import filedialog
-
-        path = self._program.path
-        found = filedialog.askopenfilename(
-            parent=self._window,
-            title=f"Program for {self._reference}",
-            initialdir=str(path.parent if path is not None else self._folder),
-            filetypes=[
-                ("Compiled programs", " ".join(f"*{s}" for s in SUFFIXES)),
-                ("All files", "*"),
-            ],
-        )
-        if found:
-            self.load(Path(found))
+        found = ask_program(self._window, self._reference, self._program.path, self._folder)
+        if found is not None:
+            self.load(found)
 
     def load(self, path: Path) -> None:
         try:

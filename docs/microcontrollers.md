@@ -17,16 +17,22 @@ but does nothing, as the clock is a setting.
 
 1. Compile your sketch. In the Arduino IDE: **Sketch > Export Compiled Binary**, which puts a
    `.hex` file in a `build` folder beside the sketch. PlatformIO makes `.pio/build/<board>/firmware.hex`.
-2. Click **Start / Stop**, then click the microcontroller. Its window opens.
-3. Click **Load program…** and choose the `.hex`, `.elf` or `.bin` file. It runs at once.
+2. Select the microcontroller and click **KiSim: Choose program** (a chip with an arrow) in the
+   toolbar. Choose the `.hex`, `.elf` or `.bin` file. With only one on the sheet, there is no need
+   to select it.
+3. Click **Start / Stop**. The program runs.
+
+You can also choose or change it during a run: click the microcontroller, then **Load program…** in
+its window. The window opens by itself for one that has no program yet.
 
 When you compile again, KiSim loads the new file by itself and starts it, within about a second. A
 file it cannot use is explained in the window, and the program it had goes on.
 
-**Stop** writes the file you chose to the symbol, in its `KiSim.Firmware` field, as one change you can
-undo. This is the only thing a run changes on the sheet. Save the schematic to keep it. A file inside
-the project folder is written relative to it, so the project can be moved. You can also type the
-field yourself, and use `${KIPRJMOD}` in it.
+The choice is kept in the symbol's `KiSim.Firmware` field, as one change you can undo. A file chosen
+during a run is written there by **Stop**, which is the only thing a run changes on the sheet. Save
+the schematic to keep it. A file inside the project folder is written relative to it, so the project
+can be moved. KiCad's Properties can only show the field as text; you can type it there too, and use
+`${KIPRJMOD}` in it.
 
 ## Its window
 

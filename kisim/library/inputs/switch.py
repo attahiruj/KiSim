@@ -16,6 +16,9 @@ class Switch(Button):
     def stock_fields(self, value, sim_params, symbol=""):
         return {"KiSim.Role": self.role}
 
+    def springs_back(self, params):
+        return False
+
     def params(self, part):
         return {}
 

@@ -509,3 +509,45 @@ def test_a_push_button_comes_up_by_itself(kicad, monkeypatch):
     finally:
         app._view.stop()
         app._write_state(running=False)
+
+
+@pytest.mark.parametrize("name", ["dc_parts", "sensors", "arduino_nightlight"])
+def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
+    """As the main loop would, and with every button too."""
+    import shutil
+    from pathlib import Path
+
+    from support.kicad import open_kicad
+
+    from kisim import native
+    from kisim.kicad import symbols
+
+    if name == "arduino_nightlight" and native.library() is None:
+        pytest.skip("KiSim's compiled code is not built")
+    source = Path(__file__).parents[2] / "examples" / name
+    shutil.copytree(source, tmp_path / name, ignore=shutil.ignore_patterns("~*", "*.lck"))
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    monkeypatch.setattr(_NoTaps, "over", True)
+    with open_kicad(tmp_path / name / f"{name}.kicad_sch") as kicad:
+        schematic = kicad.get_schematic()
+        monkeypatch.setattr(schematic, "clear_selection", lambda: None)
+        app = App(schematic)
+        app._saved_at = app._file.stat().st_mtime_ns
+        if app._circuit.timed:
+            app._engine.start()
+        app._view.start(app._parts)
+        clicks = []
+        for uuid, component in app._components.items():
+            clicks.append(uuid)
+            if component.kind.adjustable:
+                clicks += [symbols.control_name(uuid, r) for r in ("minus", "plus", "setting")]
+        _select(monkeypatch, lambda _s: clicks.pop() if clicks else None)
+        try:
+            for _ in range(len(clicks) + 1):
+                app._tick()
+            assert not clicks and not app._failure
+        finally:
+            app._view.stop()
+            if app._circuit.timed:
+                app._engine.stop()
+            app._write_state(running=False)

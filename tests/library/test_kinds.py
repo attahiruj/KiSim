@@ -159,3 +159,11 @@ def test_a_push_button_springs_back_unless_it_latches():
         assert KIND.springs_back(KIND.params(_part(KIND, {"KiSim.Mode": mode})))
     latch = _part(KIND, {"KiSim.Mode": "latch"})
     assert not KIND.springs_back(KIND.params(latch))
+
+
+def test_a_dim_light_still_shows():
+    from kisim.library.light import seen
+
+    assert (seen(None), seen(-1), seen(0.0), seen(1.0), seen(2.0)) == (0, 0, 0, 1, 1)
+    assert seen(0.25) == 0.5
+    assert seen(1e-6) == 0.0  # leakage is dark

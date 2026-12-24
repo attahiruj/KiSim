@@ -11,7 +11,7 @@
     {
       "identifier": "run",
       "name": "KiSim: Start / Stop",
-      "description": "Start the simulation, or stop it if it is running. While running, click a push button to toggle it, or a part or wire to probe it",
+      "description": "Start the simulation, or stop it if it is running. While running, click a push button to press it, or a part or wire to probe it",
       "show-button": true,
       "scopes": [
         "schematic"
@@ -29,7 +29,7 @@
     {
       "identifier": "start",
       "name": "KiSim: Start",
-      "description": "Simulate this schematic. Click a push button to toggle it",
+      "description": "Simulate this schematic. Click a push button to press it",
       "show-button": false,
       "scopes": [
         "schematic"
@@ -45,6 +45,24 @@
         "schematic"
       ],
       "entrypoint": "actions/stop.py"
+    },
+    {
+      "identifier": "choose-program",
+      "name": "KiSim: Choose program",
+      "description": "Choose the compiled program (.hex, .elf or .bin) that the selected microcontroller runs",
+      "show-button": true,
+      "scopes": [
+        "schematic"
+      ],
+      "entrypoint": "actions/choose_program.py",
+      "icons-light": [
+        "resources/icons/program-24.png",
+        "resources/icons/program-48.png"
+      ],
+      "icons-dark": [
+        "resources/icons/program-dark-24.png",
+        "resources/icons/program-dark-48.png"
+      ]
     },
     {
       "identifier": "list-parts",

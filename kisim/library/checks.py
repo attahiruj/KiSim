@@ -102,6 +102,7 @@ def _exercise(kind: Kind, part: Part, params: dict) -> None:
         raise ValueError("it has an input that nothing can change")
     if kind.clickable:
         kind.apply_input("0", kind.click(state), params)
+        kind.springs_back(params)
     if kind.adjustable:
         quantity = kind.quantity(state, params)
         if not quantity.low <= kind.value(state, params) <= quantity.high:

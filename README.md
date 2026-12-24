@@ -15,7 +15,8 @@ Needs KiCad 11. Developed and tested on Linux; not tested on Windows or macOS.
 3. Tick **Preferences > Plugins > Enable KiCad API**.
 4. Restart KiCad and open a schematic.
 
-A **Start / Stop** button (a red LED with a face) appears at the right of the top toolbar. The
+A **Start / Stop** button (a red LED with a face) appears at the right of the top toolbar, and
+beside it **Choose program** (a chip with an arrow), for microcontrollers. The
 oscilloscope symbol is `PCM_KiSim:Oscilloscope` when installed from the zip, or
 `KiSim:Oscilloscope` otherwise.
 
@@ -37,7 +38,7 @@ unzip it. Open `examples/led_button/led_button.kicad_pro` and its schematic, the
 
 1. Click **Start / Stop**. A small floating window appears with pause, restart, stop and
    settings (⚙) buttons.
-2. Click SW1. The LED lights. Click it again and the LED goes dark.
+2. Click SW1. The LED lights until the button comes back up.
 3. Click any wire or part to read its voltage and current in the floating window.
 4. Click stop. The schematic goes back to exactly how it was.
 

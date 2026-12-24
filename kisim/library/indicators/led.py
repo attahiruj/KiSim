@@ -6,6 +6,7 @@ import re
 
 from kisim.circuit.errors import ModelError
 from kisim.library.kind import Kind, field, number
+from kisim.library.light import seen
 from kisim.library.sketch import Circle, Line, arrow
 
 FULL_GLOW_CURRENT = 0.010  # amps
@@ -24,15 +25,17 @@ FORWARD_VOLTS = {
     "white": "3.0",
 }
 COLORS = {
-    "red": (255, 40, 40),
-    "green": (40, 210, 70),
-    "blue": (60, 110, 255),
-    "yellow": (255, 215, 0),
-    "orange": (255, 140, 0),
-    "white": (255, 255, 200),
+    "red": (255, 45, 40),
+    "green": (50, 255, 90),
+    "blue": (70, 140, 255),
+    "yellow": (255, 230, 30),
+    "orange": (255, 150, 20),
+    "white": (255, 255, 230),
 }
 DEFAULT_COLOR = "red"
 HALO_RADIUS = 2.0  # body units
+GLOW_RADIUS = 2.6  # of the faint light around a lit LED
+CENTRE = 0.6  # how far towards white the middle of a lit LED goes
 
 
 def glow(current: float) -> float:
@@ -71,19 +74,24 @@ class Led(Kind):
         return {**values, "glow": glow(values["i"])}
 
     def look(self, values, params):
-        return round(min(max(values.get("glow") or 0.0, 0.0), 1.0), 2)
+        return seen(values.get("glow"))
 
     def draw(self, values, params, facing):
-        """Anode at +x. Lit, the body fills with its colour and the halo with its glow."""
+        """Anode at +x. Lit, the halo fills with its colour, the body is nearly white, and some
+        light falls around it."""
         brightness = self.look(values, params)
         lit = COLORS.get(params["color"].lower(), COLORS[DEFAULT_COLOR]) if brightness else None
+        centre = lit and tuple(round(c + (255 - c) * CENTRE) for c in lit)
+        # Where fills overlap KiCad shows the one drawn first, so the innermost comes first.
         # The halo is always drawn, so at rest it is an outline rather than missing
         shapes = [
+            Line(((1, -1), (1, 1), (-1, 0)), closed=True, fill=centre, alpha=brightness),
             Circle((0, 0), HALO_RADIUS, fill=lit, alpha=brightness),
-            Line(((1, -1), (1, 1), (-1, 0)), closed=True, fill=lit, alpha=brightness),
             Line(((-1, -1), (-1, 1))),
             Line(((-1, 0), (1, 0))),
         ]
+        if lit:
+            shapes.append(Circle((0, 0), GLOW_RADIUS, fill=lit, alpha=brightness * 0.3))
         for x, y in ((0.5, 1.45), (1.25, 0.7)):
             shapes += arrow((x * facing, y), ((x + 0.8) * facing, y + 0.8))
         return shapes

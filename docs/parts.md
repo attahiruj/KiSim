@@ -36,7 +36,11 @@ Below the icons, the window also shows what the part or wire you last clicked me
 
 During a run, clicking these changes them:
 
-- **Push button** (`SW_Push`) and **switch** (`SW_SPST`, `SW_DIP_x01`): close or open.
+- **Push button** (`SW_Push`): press it for a moment. It comes back up by itself. To hold it
+  down, click it, then press again at once and keep the mouse button down. (KiCad only reports a
+  click once it is over, so the first press cannot be held.) For a button that stays down until
+  clicked again, set its field `KiSim.Mode=latch`.
+- **Switch** (`SW_SPST`, `SW_DIP_x01`): close or open.
 - **Changeover switch** (`SW_SPDT`, `SW_Push_SPDT`): move the common pin, B, between A and C.
 - **Potentiometer**: move the wiper a tenth of the way along the track, back and forth.
 - **Fuse**: blow it, to try a fault, or replace it once blown. A fuse also blows by itself when
@@ -52,22 +56,26 @@ Parts with a setting get − and + buttons beside them while KiSim runs or is pa
 setting between them: a column beside an upright part, + on top, or a row beside one lying
 across the screen.
 
-| Part | − and + step by | You can type |
+| Part | − and + step by | Limits |
 |---|---|---|
-| DC voltage source (`VDC`, `Battery`, `Battery_Cell`) | about a tenth of the value set (1 V for 9 V), or `KiSim.Step` | `7.5 V`, `500mV`, `7.5` (volts) |
-| DC current source (`IDC`) | about a tenth of the value set (100 µA for 1 mA), or `KiSim.Step` | `2 mA`, `2m`; a plain `2` is 2 A |
-| Potentiometer | a tenth of the track, towards pin 3 (−) or pin 1 (+) | `25 %`, `25` (percent) |
-| Temperature sensor, thermistor | 1 °C | `21.5 °C`, `21.5` |
-| DHT11, DHT22 | 1 °C or 1 %. Click the sensor to choose which | `21.5 °C`, `60 %` |
-| Photoresistor | 1, 2, 5, 10, 20... lux, down to 0 | `300 lx`, `300` |
+| DC voltage source (`VDC`, `Battery`, `Battery_Cell`) | about a tenth of the value set (1 V for 9 V), or `KiSim.Step` | 0 to a round number at least 3 times the value set (20 V for 5 V, 50 V for 9 V), or `KiSim.Min` and `KiSim.Max` |
+| DC current source (`IDC`) | about a tenth of the value set (100 µA for 1 mA), or `KiSim.Step` | The same (0 to 5 mA for 1 mA) |
+| Potentiometer | a tenth of the track, towards pin 3 (−) or pin 1 (+) | 0 to 100 % |
+| Temperature sensor, thermistor | 1 °C | The part's own range |
+| DHT11, DHT22 | 1 °C or 1 %. Click the sensor to choose which | The part's own range |
+| Photoresistor | 1, 2, 5, 10, 20... lux, down to 0 | The part's own range |
 
-- **Click − or +** to step the setting. Rapid taps each count.
+- **Click − or +** to step the setting. Rapid taps each count. A button turns grey at its limit.
 - **Click the setting** to read the part's values.
-- **Double-click the setting** to type a value. Enter sets it, Esc cancels.
+- **Double-click the setting** to type a number. The unit stands beside the field and the limits
+  below it, so there is no unit to type. Up, Down and the mouse wheel step it, Enter sets it and
+  Esc cancels.
 
-A source's value never crosses 0. All of this changes only the run, not the sheet: **Restart**
-puts every setting back to the schematic's, and **Stop** takes the buttons away. They do nothing
-while paused.
+All of this changes only the run, not the sheet: **Restart**
+puts every setting back to the schematic's, and **Stop** takes the buttons away.
+
+While paused, clicks and settings work too: the part changes at once, and the circuit answers when
+you press play.
 
 ### Double clicks and KiCad's Properties
 
@@ -78,6 +86,8 @@ counts any further quick clicks itself. So:
 - Clicking a part does not leave it selected. To open its Properties, right-click it.
 - A part may show KiCad's shading for locked parts for a moment after a click.
 - A double click on a part's name or value text still opens KiCad's editor for that text.
+- Two clicks within about a seventh of a second can still be too quick, as KiCad may open its
+  editor before KiSim hears of the first. Close it to go on: KiSim's window says so while it waits.
 - With **Locked items** ticked in KiCad's Selection Filter, a double click on a part still opens
   its Properties.
 
@@ -142,7 +152,7 @@ you can undo with Ctrl+Z:
 | `Sensor:DHT11`, `Sensor:AM2302` (a DHT22) | Temperature and humidity sensor with its one-wire reply, for a chip to read. Needs a pull-up resistor |
 | `MCU_Module:Arduino_UNO_R3`, `_R2`, `Arduino_Nano_v3.x`, `v2.x`, `MCU_Microchip_ATmega:ATmega328P` variants | [Microcontroller](microcontrollers.md), running your program |
 | `Device:Crystal`, `Crystal_Small` | Nothing: a microcontroller's clock is a setting |
-| `Switch:SW_Push` | Push button, toggling |
+| `Switch:SW_Push` | Push button, which comes back up by itself |
 | `Switch:SW_SPST`, `SW_DIP_x01` | Switch, starting open |
 | `Switch:SW_SPDT`, `SW_Push_SPDT` | Changeover switch, starting on A |
 | `Connector:TestPoint`, `TestPoint_Alt`, `_Flag`, `_Probe`, `_Small`, `_Square` | Voltage probe to ground |
@@ -153,8 +163,8 @@ tune a part, stop, edit its fields in its Properties, and start again. For other
 
 | Part | Fields |
 |---|---|
-| Voltage source | `KiSim.Role=vsource`, `KiSim.V=5`, optionally `KiSim.Step=0.5` for its buttons |
-| Current source | `KiSim.Role=isource`, `KiSim.I=10m`, optionally `KiSim.Step=1m` for its buttons |
+| Voltage source | `KiSim.Role=vsource`, `KiSim.V=5`, optionally `KiSim.Step=0.5` for its buttons, `KiSim.Min=0` and `KiSim.Max=20` for its limits |
+| Current source | `KiSim.Role=isource`, `KiSim.I=10m`, optionally `KiSim.Step=1m`, `KiSim.Min` and `KiSim.Max` |
 | Sine source | `KiSim.Role=vsine`, `KiSim.Offset=0`, `KiSim.Amplitude=1`, `KiSim.Frequency=1k` |
 | Pulse source | `KiSim.Role=vpulse`, `KiSim.Low=0`, `KiSim.High=5`, `KiSim.Frequency=1k`, `KiSim.Duty=0.5` |
 | Oscilloscope | `KiSim.Role=scope`, with pins named `A` to `D` (none wired: it shows the probes) |
@@ -175,7 +185,7 @@ tune a part, stop, edit its fields in its Properties, and start again. For other
 | Photoresistor | `KiSim.Role=photoresistor`, `KiSim.Part=GL5528` or `GL5516`, optionally `KiSim.Light=100` (lux) |
 | DHT sensor | `KiSim.Role=dht`, `KiSim.Part=DHT11` or `DHT22`, optionally `KiSim.Temperature=25`, `KiSim.Humidity=50`. Pins `VDD`, `DATA`, `GND`. |
 | Microcontroller | `KiSim.Role=avr`, `KiSim.Part=ATmega328P`, `Arduino Uno` or `Arduino Nano`, `KiSim.Firmware` with the program's file, optionally `KiSim.Clock=16MHz` |
-| Push button | `KiSim.Role=button`, `KiSim.Mode=toggle` |
+| Push button | `KiSim.Role=button`, optionally `KiSim.Mode=latch` to stay down until clicked again |
 | Switch | `KiSim.Role=switch` |
 | Changeover switch | `KiSim.Role=changeover`. Pins `A`, `B` (common), `C`. |
 | Voltage probe | `KiSim.Role=probe`, `KiSim.Probe=v`. One pin measures to ground; pins named `+` and `-` measure between them. |

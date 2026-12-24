@@ -97,6 +97,7 @@ kisim/
     taps.py            counting quick clicks, by reading the mouse
   session/
     app.py             a running simulation: clicks in, values out
+    choose.py          choosing a microcontroller's program between runs
     programs.py        the programs of the microcontrollers: their files and windows
     run_settings.py    speed, step and start paused, kept between runs
     state.py           the state file, which Pause, Stop and the toolbar button go through
@@ -244,16 +245,21 @@ Everything about one kind of part lives in one module under `kisim/library`. To 
 2. In a module there, subclass `Kind` from `kisim/library/kind.py`. Set its `role`, `pins`
    and the stock KiCad symbols it adopts, and override what it needs: `params()` to read its
    fields, `spice()` for the netlist, `results()` for what it reports, the input methods if
-   clicks change it, `adjust()`, `setting()` and `typed()` with `adjustable = True` if it gets
-   − and + buttons and a value to type (as a source does), `settle()` if it changes by itself
-   after a solve (as a fuse blows), `timed` and `period()` if it only makes sense over time (as a
+   clicks change it, `springs_back()` if it returns by itself after a click (as a
+   push button does), `quantity()`, `value()` and `with_value()` with `adjustable = True` if it gets
+   − and + buttons and a number to type (as a source does), `settle()` if it changes by itself
+   after a solve (as a fuse blows), `glows` with a "glow" in its `results()` if it is a light, `timed` and `period()` if it only makes sense over time (as a
    sine source does), and `draw()` if it draws itself during a run. End with `KIND = Light()`, or
    `KINDS = (...)` for closely related kinds in one module.
+
+   `quantity()` gives a `Quantity` (`kisim/circuit/quantity.py`): a name, unit, limits and step. The
+   buttons, the typing window, its limits and its messages all follow from that.
 
    A part may have any number of pins: `pins` lists them in the order `spice()` and `results()`
    take them. Only parts that are clicked or that change look need a drawing; the others keep
    KiCad's own. A drawing runs between the two pins named by `frame`; for a part whose pins are
-   not on one line, `side` names a pin its drawing faces.
+   not on one line, `side` names a pin its drawing faces. Where filled shapes overlap, KiCad shows
+   the one drawn first, so list the innermost first.
 3. List the module in `_MODULES` in `kisim/library/__init__.py`.
 4. Add tests under `tests/library`, in the same category. `tests/library/test_kinds.py` already checks
    every kind against the interface, and `tests/library/test_stock_symbols.py` checks its stock
@@ -271,7 +277,12 @@ The same module also works unchanged from the user's own
 description of each: where its parts sit, the wires between them, and the notes
 printed on the sheet, and its revision and date for the title block. `led_button` is drawn by
 hand. The script checks that the wires make the nets intended and that they make a
-circuit. Rebuilding an example overwrites its sheet, so close it in KiCad first. The sheets keep
+circuit. Rebuilding an example overwrites its sheet, so close it in KiCad first. `ac_dc_blinker`,
+`scope_bench` and `dc_parts` have been rearranged by hand since, so change those in KiCad.
+
+`tools/sheet_text.py sheet...` lists text that lies on its side or covers something, including the
+buttons and drawings KiSim adds during a run; `--fix` moves it. `make_examples.py` uses it, and
+`tests/kicad/test_sheet_text.py` checks every example. The sheets keep
 a copy of each symbol they use, so they open without KiSim's library; their oscilloscopes name it
 `PCM_KiSim`, as the installed package calls it.
 

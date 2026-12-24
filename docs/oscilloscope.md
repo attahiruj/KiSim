@@ -18,7 +18,8 @@ when installed from a package, or `KiSim:Oscilloscope` (see the README's Install
 
 On Start, each scope opens its own window. It is an ordinary window, with minimize, maximize and
 close buttons. Closing it only hides it: click the scope's symbol to show it again. Its settings
-are kept for next time, per schematic and scope. Every button explains itself when the pointer
+are kept for next time, per schematic and scope. A new one opens in the lower right corner, and gives each channel a scale
+its trace fits in, until you set that channel yourself. Every button explains itself when the pointer
 rests on it, and **?** (or F1) lists every mouse gesture and key. It has:
 
 - **Up to 8 channels**, one row each, with a summary of its settings. Click a row to select the
@@ -40,8 +41,9 @@ rests on it, and **?** (or F1) lists every mouse gesture and key. It has:
   TP1−TP2, on the first channel's scale.
 - **XY mode**: the second channel against the first, such as for Lissajous figures.
 - **Export CSV** of what the screen shows.
-- **Typed values**: click a value between − and + to type it, such as `2.5 V`, `200 us` or
-  `-1.2`. Enter sets it, Esc puts it back. The wheel over a value steps it.
+- **Typed values**: click a number between − and + to type another. Its unit stays beside it, and
+  its limits show under the screen. Enter sets it, Esc puts it back. V/div and time/div take the
+  nearest step. The wheel over a value steps it.
 - **Scales on the screen**: times from the trigger along the bottom, the selected channel's volts
   up the right (in XY mode, each axis in its channel's volts), and every trace's V/div and the
   time/div in the top left. The top right shows the time and voltage under the pointer.
