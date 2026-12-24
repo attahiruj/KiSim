@@ -15,7 +15,7 @@ from kipy.proto.common import ApiStatusCode
 from kipy.proto.common.types import KIID
 from kipy.proto.common.types.enums_pb2 import HorizontalAlignment, VerticalAlignment
 from kipy.schematic import Schematic
-from kipy.schematic_types import SchematicField, SchematicSymbolInstance
+from kipy.schematic_types import SchematicField, SchematicPin, SchematicSymbolInstance
 
 from kisim.circuit.schematic import Part, Pin
 
@@ -117,7 +117,7 @@ def set_fields(schematic: Schematic, values: dict[str, dict[str, str]], message:
             field.visible = False
     commit = schematic.begin_commit()
     try:
-        schematic.update_items(list(symbols))
+        update_items(schematic, list(symbols))
     except Exception:
         schematic.drop_commit(commit)
         raise
@@ -150,6 +150,29 @@ def name_of(item) -> str | None:
     if isinstance(item, SchematicField):
         return item.name  # fields have no UUID; KiSim's buttons are named for their part
     return None if item is None else item.id.value
+
+
+def update_items(schematic: Schematic, items: list) -> None:
+    """Update `items`, symbols, in KiCad. Every change KiSim makes to a symbol goes through here.
+
+    KiCad 11.0.0-rc1 makes a symbol's fields and pins anew when the symbol is updated, but keeps
+    the old ones in its selection, and crashes when the mouse next moves over the sheet. So none
+    may be selected at that moment. The symbol itself may be.
+    """
+    deselect_inner(schematic)
+    schematic.update_items(items)
+
+
+def deselect_inner(schematic: Schematic) -> None:
+    """Clear the selection if a symbol's field or pin is in it. See update_items()."""
+    try:
+        selected = schematic.get_selection()
+    except ApiError as error:
+        if error.code == ApiStatusCode.AS_UNIMPLEMENTED:
+            return  # KiCad runs without a window, so nothing can be selected
+        raise
+    if any(isinstance(item, (SchematicField, SchematicPin)) for item in selected):
+        schematic.clear_selection()
 
 
 def is_busy(error: ApiError) -> bool:

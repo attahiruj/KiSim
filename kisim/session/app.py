@@ -36,6 +36,8 @@ BODY = "body"  # what is being tapped, when it is a part itself rather than its 
 RIGHT_CLICK = 0.5  # seconds after a right click in which a selection is taken to be its doing
 AFTER_MENU = 0.3  # seconds for KiCad to act on a click in its menu, such as by opening a window
 GIVE_UP_AFTER = 10.0  # seconds without an answer before deciding KiCad has closed
+CLICK = 0.3  # seconds a mouse button is down for a click, at most: longer is a hold or a drag
+SELECTING = 0.06  # seconds KiCad gets to select what was clicked, once the button is up
 REDRAW_EVERY = 0.2  # seconds between redraws of changing parts while running over time
 STEPS_PER_SCREEN = 500  # at least, across a scope's screen
 # The same with chips, which cost time at every step. Their edges are exact whatever the steps,
@@ -122,6 +124,8 @@ class App:
         self._presses: dict[str, _Press] = {}  # push buttons that are down, or about to be
         self._acted = False  # whether the click that began the taps has had its effect
         self._right_until = 0.0
+        self._down_since: float | None = None  # when the left button went down, while it is
+        self._up_at = 0.0  # when it last came up
         self._left_alone: str | None = None  # selected by a right click, for KiCad's menu
         self._right_at = (0, 0)  # where on the screen that was
         self._left_since: tuple[float, bool] | None = None  # see _after_menu()
@@ -246,6 +250,8 @@ class App:
                 self._adjust(uuid, steps)
         elif self._circuit.timed and not paused and not self._failure:
             self._solve()  # values change by themselves over time
+        if self._is_clicking():
+            return  # the next tick, moments later, redraws
         if self._circuit.timed:
             self._engine.capture.keep = max(
                 [scope.history() for scope in self._scopes.values()] + [SHORTEST_HISTORY]
@@ -255,9 +261,27 @@ class App:
                 return  # redrawing parts costs KiCad time; a few times a second is plenty
             self._redrawn_at = now
         for uuid, values in self._parts.items():
+            if self._is_clicking():
+                self._redrawn_at = 0.0  # the rest at the next tick
+                return
             self._view.show(uuid, values)
         if self._was_saved():
             self._clean_saved_file()
+
+    def _is_clicking(self) -> bool:
+        """Whether the user is in the middle of a click that KiCad may select something for. A
+        redraw should wait for that: see link.update_items() for what could go wrong. What is
+        being tapped already is out of KiCad's reach, so it does not count."""
+        if self._taps is not None:
+            return False
+        now, state = time.monotonic(), self._mouse.read()
+        if state is not None and state[2]:
+            if self._down_since is None:
+                self._down_since = now
+            return now - self._down_since < CLICK
+        if self._down_since is not None:
+            self._down_since, self._up_at = None, now
+        return now - self._up_at < SELECTING
 
     def _after_menu(self, uuid: str) -> str | None:
         """What to take as clicked while `uuid` is still selected from a right click. KiCad keeps
@@ -395,6 +419,7 @@ class App:
         """Sleep until the next tick, which comes sooner after a mouse click."""
         end = time.monotonic() + (QUICK_TICK if self._taps is not None else TICK)
         while (now := time.monotonic()) < end:
+            self._is_clicking()  # notes when the button goes down and up
             state = self._mouse.read()
             if state is not None and self._mouse.right:
                 self._right_until, self._right_at = now + RIGHT_CLICK, state[:2]

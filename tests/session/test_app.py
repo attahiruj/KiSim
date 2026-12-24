@@ -551,3 +551,25 @@ def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
             if app._circuit.timed:
                 app._engine.stop()
             app._write_state(running=False)
+
+
+def test_nothing_is_redrawn_in_the_middle_of_a_click(monkeypatch):
+    from kisim.session import app as app_module
+
+    now, down = [100.0], [False]
+    app = App.__new__(App)
+    app._taps, app._down_since, app._up_at = None, None, 0.0
+    app._mouse = type("M", (), {"read": lambda self: (5, 5, down[0])})()
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: now[0])
+
+    def at(time, pressed):
+        now[0], down[0] = time, pressed
+        return app._is_clicking()
+
+    assert not at(100, False)
+    assert at(101, True) and at(101.1, True)
+    assert at(101.12, False)  # KiCad may only now be selecting
+    assert not at(101.2, False)
+    assert at(102, True) and not at(102.5, True)  # held: the display goes on
+    app._taps = object()
+    assert not at(103, True)  # KiSim counts these itself

@@ -71,3 +71,49 @@ def test_a_field_selected_on_its_own_is_named():
     assert link.name_of(link.selection(Schematic([field]))) == "KiSim.Control.plus:uuid-V1"
     assert link.name_of(link.selection(Schematic([]))) is None
     assert link.name_of(link.selection(Schematic([field, field]))) is None
+
+
+def test_no_field_or_pin_is_selected_while_symbols_are_updated():
+    """KiCad crashes otherwise: it keeps the old field in its selection."""
+    from kipy.errors import ApiError
+    from kipy.proto.common import ApiStatusCode
+    from kipy.schematic_types import SchematicField, SchematicPin, SchematicSymbolInstance
+
+    from kisim.kicad import link
+
+    class Schematic:
+        def __init__(self, selection):
+            self.selection, self.calls = selection, []
+
+        def get_selection(self):
+            if self.selection is None:
+                raise ApiError("no handler", code=ApiStatusCode.AS_UNIMPLEMENTED)
+            return self.selection
+
+        def clear_selection(self):
+            self.calls.append("clear")
+
+        def update_items(self, items):
+            self.calls.append("update")
+
+    def calls(selection):
+        schematic = Schematic(selection)
+        link.update_items(schematic, [])
+        return schematic.calls
+
+    assert calls([SchematicField()]) == ["clear", "update"]
+    assert calls([SchematicSymbolInstance(), SchematicPin()]) == ["clear", "update"]
+    assert calls([SchematicSymbolInstance()]) == ["update"]  # the user's selection stays
+    assert calls([]) == ["update"]
+    assert calls(None) == ["update"]  # KiCad without a window
+
+
+def test_symbols_are_only_updated_through_link():
+    from pathlib import Path
+
+    import kisim
+
+    for file in Path(kisim.__file__).parent.rglob("*.py"):
+        text = file.read_text(encoding="utf-8")
+        found = text.count(".update_items(") - text.count("link.update_items(")
+        assert found == (1 if file.name == "link.py" else 0), file

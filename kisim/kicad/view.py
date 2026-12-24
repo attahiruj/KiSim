@@ -85,7 +85,7 @@ class View:
                 changed.append(symbol)
                 self._shown[uuid] = self._wanted(uuid, values)
             if changed:
-                self._schematic.update_items(changed)
+                link.update_items(self._schematic, changed)
             self._make_clickable()
         except Exception:
             self._drop_second()
@@ -106,7 +106,7 @@ class View:
             return
         with link.second_client(self._schematic):
             self._second = self._schematic.begin_commit()
-            self._schematic.update_items(symbols_as_they_are)
+            link.update_items(self._schematic, symbols_as_they_are)
         self._drop_second()
 
     def expect_click(self) -> None:
@@ -130,7 +130,7 @@ class View:
             symbol.definition = self._originals[uuid]
             symbols.hide_fields(symbol.proto)  # the outline KiCad indexes spans them
         self._bare = dressed
-        self._schematic.update_items(bare)  # from here on, a click finds no button
+        link.update_items(self._schematic, bare)  # from here on, a click finds no button
         self._index(bare)
         self._finish_shield()
 
@@ -138,7 +138,7 @@ class View:
         """Put back what shield() took off, if KiCad was too busy to at the time."""
         self._drop_second()
         if self._bare:
-            self._schematic.update_items(self._bare)
+            link.update_items(self._schematic, self._bare)
             self._bare = []
 
     def unshield(self, uuid: str) -> None:
@@ -165,7 +165,7 @@ class View:
             if uuid not in self._drawn and uuid not in self._touched:
                 self._touched.append(uuid)
             symbol.proto.locked = LockedState.LS_LOCKED
-            self._schematic.update_items([symbol])
+            link.update_items(self._schematic, [symbol])
             self._locked.add(uuid)
 
     def unlock(self, uuid: str) -> None:
@@ -173,7 +173,7 @@ class View:
             return
         for symbol in self._fetch([uuid]):
             symbol.proto.locked = LockedState.LS_UNLOCKED
-            self._schematic.update_items([symbol])
+            link.update_items(self._schematic, [symbol])
         self._locked.discard(uuid)
 
     def show(self, uuid: str, values: dict) -> None:
@@ -195,7 +195,7 @@ class View:
             return  # deleted during the run; show it again if they undo that
         if not self._dress(items[0], values):
             return
-        self._schematic.update_items(items)
+        link.update_items(self._schematic, items)
         self._shown[uuid] = wanted
         self._ahead.pop(uuid, None)  # that was how it looked before
 
@@ -241,8 +241,9 @@ class View:
                 changed.append(symbol)
         deleted = [symbol for uuid, symbol in restored.items() if uuid not in edited]
         if changed:
-            self._schematic.update_items(changed)
+            link.update_items(self._schematic, changed)
         if deleted:
+            link.deselect_inner(self._schematic)
             self._schematic.remove_items(deleted)
         self._originals = {}
         remove_leftover_controls(self._schematic)
@@ -330,7 +331,7 @@ def remove_leftover_controls(schematic: Schematic) -> int:
             symbol.definition = SchematicSymbol(proto=drawn)
         dirty.append(symbol)
     if dirty:
-        schematic.update_items(dirty)
+        link.update_items(schematic, dirty)
     return len(dirty)
 
 
