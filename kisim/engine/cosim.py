@@ -1,0 +1,206 @@
+"""Runs chips' models beside an ngspice transient, on one clock.
+
+After each time step ngspice accepts, the models see the circuit's voltages, then run ahead of it
+to the first change one of them makes to a pin in the circuit, or to the end of ngspice's next
+step. That step is cut short to end just where the change happens. So chips act on the circuit
+and on each other at exact times, while they see the circuit's own voltages change up to one
+step late.
+
+Nets that only chips use (see kisim.logic.system) stay out of ngspice, except as a source that
+follows their voltage, so probes and pull-up resistors read as they should. A net a scope watches
+is always ngspice's, so that the scope sees every edge.
+"""
+
+from __future__ import annotations
+
+import collections
+import ctypes
+from collections.abc import Iterable
+from dataclasses import replace
+from typing import Any
+
+from kisim.circuit.model import Circuit, Component
+from kisim.library.chip import MOST_PINS, Chip, source_name
+from kisim.logic.model import Pin
+from kisim.logic.system import DigitalNet, System
+
+EDGE = 1e-6  # seconds; the longest step just after a pin changes, so that edges look like edges
+SAME_VOLTS = 1e-3  # a supply that moves less than this changes no digital net
+
+
+def has_chips(circuit: Circuit) -> bool:
+    return any(isinstance(component.kind, Chip) for component in circuit.components)
+
+
+class Cosim:
+    def __init__(self, circuit: Circuit, watched: Iterable[str], states: dict[str, Any]):
+        """`watched` are the nets scopes record, and `states` each part's input, by UUID."""
+        digital = _digital_nets(circuit, set(watched))
+        self.components = [
+            replace(c, params={**c.params, "digital": _on(c, digital)})
+            if isinstance(c.kind, Chip)
+            else c
+            for c in circuit.components
+        ]
+        first = len(self.components) * MOST_PINS * 2
+        self._followers = {name: first + i for i, name in enumerate(digital)}
+        self.table = (ctypes.c_double * (first + len(digital)))()  # each ngspice source's volts
+
+        self._volts: dict[str, float] = {circuit.ground: 0.0}
+        self._system = System()
+        self._system.output = self._output
+        self._numbers: dict[int, tuple[int, int]] = {}  # each pin's two sources, by its id()
+        # Changes to pins that ngspice has yet to reach: when, which source, and its value
+        self._pending: collections.deque[tuple[float, int, float]] = collections.deque()
+        self._chips = {}
+        self._wiring = []  # each chip, its supply and ground nets, and pins on ngspice's nets
+        self._nets = {name: DigitalNet(name) for name in digital}
+        self._rails: dict[str, float] = {}  # what each pull-up's supply was when last used
+        for i, component in enumerate(self.components):
+            if isinstance(component.kind, Chip):
+                self._add_chip(i, component, states.get(component.uuid))
+        for name, net in self._nets.items():
+            for component in circuit.components:
+                self._add_pull(net, name, component)
+            self._system.add_net(net)
+        rails = [net for _, *supply, _ in self._wiring for net in supply]
+        pins = [net for *_, pins in self._wiring for _, net in pins]
+        self.needs = [n for n in dict.fromkeys(rails + pins) if n != circuit.ground]
+
+    def netlist(self, nodes: dict[str, str]) -> list[str]:
+        """What to add to the circuit's netlist: the sources that follow digital nets."""
+        return [f"vx{n} {nodes[name]} 0 dc 0 external" for name, n in self._followers.items()]
+
+    def set_input(self, uuid: str, state: Any) -> None:
+        """What a sensor senses changed. ngspice must be halted."""
+        chip, component = self._chips[uuid]
+        chip.set_quantities(component.kind.sensed_now(state, component.params))
+
+    def advance(self, time: float, step: float, volts: dict[str, float]) -> float:
+        """ngspice has reached `time`, with the nets in `needs` at `volts`, and wants to go on by
+        `step` seconds. Returns how far it may."""
+        scheduler = self._system.scheduler
+        scheduler.now = max(scheduler.now, time)
+        self._volts.update(volts)
+        for chip, supply, ground, pins in self._wiring:
+            low = self._volts[ground]
+            chip.power(self._volts[supply] - low, low)
+            for pin, net in pins:
+                chip.sense(pin, self._volts[net])
+        self._follow_rails()
+
+        near = 1e-12 + time * 1e-14  # closer than ngspice's clock can tell
+        changed = False
+        while True:
+            while self._pending and self._pending[0][0] <= time + near:
+                _, source, value = self._pending.popleft()
+                self.table[source] = value
+                changed = True
+            # With a change waiting, only finish the instant it happens at
+            limit = self._pending[0][0] if self._pending else time + step
+            if scheduler.run_next(limit):
+                continue
+            if not self._pending or self._pending[0][0] > time + near:
+                break
+        for name, source in self._followers.items():
+            self.table[source] = self._nets[name].volts
+        if changed:
+            step = min(step, EDGE)
+        if self._pending:
+            step = min(step, self._pending[0][0] - time)
+        return step
+
+    # --- Inside
+
+    def _add_chip(self, i: int, component: Component, state: Any) -> None:
+        kind, params = component.kind, component.params
+        pins = kind.model_pins(params)
+        chip = self._system.add_chip(
+            component.reference, lambda: kind.model(params), pins, kind.least_supply(params)
+        )
+        chip.quantities = kind.sensed_now(state, params)
+        self._chips[component.uuid] = (chip, component)
+        nets = {}
+        for index, (name, net) in enumerate(zip(params["wired"], component.nets)):
+            if name in nets:
+                continue  # tied to the first one
+            nets[name] = net
+            if name in pins and net in self._nets:
+                self._nets[net].pins.append((chip, pins[name]))
+            elif name in pins:
+                self._numbers[id(pins[name])] = (
+                    source_name(i, index, False), source_name(i, index, True),
+                )  # fmt: skip
+        ours = [(pins[n], net) for n, net in nets.items() if n in pins and net not in self._nets]
+        self._wiring.append((chip, nets["supply"], nets["ground"], ours))
+
+    def _add_pull(self, net: DigitalNet, name: str, component: Component) -> None:
+        ohms = component.kind.fixed_ohms(component.params)
+        if ohms is None or name not in component.nets:
+            return
+        other = next((n for n in component.nets if n != name), None)
+        if other is not None:
+            net.pulls.append((1 / ohms, lambda: self._volts.get(other, 0.0)))
+            self._rails.setdefault(other, 0.0)
+
+    def _follow_rails(self) -> None:
+        moved = [
+            rail
+            for rail, before in self._rails.items()
+            if abs(self._volts.get(rail, 0.0) - before) > SAME_VOLTS
+        ]
+        if moved:
+            for rail in moved:
+                self._rails[rail] = self._volts[rail]
+            for net in self._nets.values():
+                self._system.refresh(net)
+
+    def _output(self, _chip, pin: Pin) -> None:
+        up, down = self._numbers.get(id(pin), (None, None))
+        if up is not None:  # None for a pin that is not connected
+            now = self._system.scheduler.now
+            self._pending += [(now, up, pin.up), (now, down, pin.down)]
+
+
+def _on(component: Component, nets: list[str]) -> frozenset[str]:
+    """The names of a chip's pins that are on these nets."""
+    pairs = zip(component.params["wired"], component.nets)
+    return frozenset(name for name, net in pairs if net in nets)
+
+
+def _digital_nets(circuit: Circuit, watched: set[str]) -> list[str]:
+    """The nets with nothing on them but chips' signal pins, and resistors to those chips' own
+    supplies or to ground."""
+    parts = collections.defaultdict(list)
+    for component in circuit.components:
+        if component.kind.in_circuit:
+            for net in dict.fromkeys(component.nets):
+                parts[net].append(component)
+    rails = {
+        net
+        for component in circuit.components
+        if isinstance(component.kind, Chip)
+        for name, net in zip(component.params["wired"], component.nets)
+        if name in ("supply", "ground")
+    }
+    found = []
+    for net, components in parts.items():
+        if net == circuit.ground or net in watched or net in rails:
+            continue
+        chips = [c for c in components if isinstance(c.kind, Chip)]
+        # A pin on two nets ties them together, which only ngspice works out
+        tied = any(
+            c.params["wired"].count(name) > 1
+            for c in chips
+            for name, on in zip(c.params["wired"], c.nets)
+            if on == net
+        )
+        others = [c for c in components if c not in chips]
+        pulls = all(
+            c.kind.fixed_ohms(c.params) is not None
+            and all(other in rails or other in (net, circuit.ground) for other in c.nets)
+            for c in others
+        )
+        if chips and pulls and not tied:
+            found.append(net)
+    return found

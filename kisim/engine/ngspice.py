@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from kisim.circuit.model import Circuit, Component
+from kisim.engine import native
 
 SETTLE_LIMIT = 20  # solves per step while parts such as fuses change by themselves
 
@@ -173,6 +174,15 @@ _SendData = ctypes.CFUNCTYPE(
 )
 # ngspice only sends data to a library that also takes its initial vector list
 _SendInitData = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p)
+# Called for the value of each source marked external, and around each time step
+_GetSource = ctypes.CFUNCTYPE(
+    ctypes.c_int, ctypes.POINTER(ctypes.c_double), ctypes.c_double, ctypes.c_char_p, ctypes.c_int,
+    ctypes.c_void_p,
+)  # fmt: skip
+_GetSync = ctypes.CFUNCTYPE(
+    ctypes.c_int, ctypes.c_double, ctypes.POINTER(ctypes.c_double), ctypes.c_double, ctypes.c_int,
+    ctypes.c_int, ctypes.c_int, ctypes.c_void_p,
+)  # fmt: skip
 _BackgroundRunning = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_bool, ctypes.c_int, ctypes.c_void_p)
 
 HALT_TIMEOUT = 5.0  # seconds to wait for a background run to stop
@@ -200,6 +210,36 @@ class _NgSpice:
             self._on_background, None,
         )  # fmt: skip
         self._loaded = False
+        # Called after each accepted time step with the time and the next step's length, from
+        # ngspice's thread. Returns the length to take instead
+        self.on_step: Callable[[float, float], float] | None = None
+        self._table: ctypes.Array | None = None
+        self._on_sync = _GetSync(self._sync)
+        self._on_source = _GetSource(self._source)
+
+    def follow(self, table: ctypes.Array) -> None:
+        """Take the volts of sources marked external, named vx0, vx1..., from `table`, whatever
+        they are at each moment. Call before loading a circuit that has them. There is no way
+        back: ngspice crashes if its callbacks are taken away. Calling _sync at every step then
+        slows any later circuit a little, but a run of KiSim's only ever has one circuit."""
+        self._table = table  # kept, as ngspice only has its address
+        compiled = native.library()
+        source = self._on_source if compiled is None else compiled.kisim_source
+        self._lib.ngSpice_Init_Sync(
+            ctypes.cast(source, ctypes.c_void_p), None, self._on_sync,
+            ctypes.byref(ctypes.c_int(0)), ctypes.cast(table, ctypes.c_void_p),
+        )  # fmt: skip
+
+    def _source(self, value, _time, name, _ident, _user) -> int:
+        value[0] = self._table[int(name[2:])]
+        return 0
+
+    def _sync(self, time_now, step, _old, redo, _ident, location, _user) -> int:
+        listener = self.on_step
+        # Location 0 is after a step was accepted and sent to on_data, before the next one
+        if listener is not None and location == 0 and not redo:
+            step[0] = listener(time_now, step[0])
+        return 0
 
     def _store_message(self, message, _ident, _data) -> int:
         self._messages.append(message.decode(errors="replace"))

@@ -2,6 +2,7 @@
 
     kisim install      copy the plugin into KiCad's plugin folder, or update it
     kisim uninstall    remove that copy
+    kisim check-model  check a file with parts of your own (see docs/parts.md)
 
 KiCad runs a plugin from its plugin folder, in an environment it makes from the plugin's
 requirements.txt, so installing the PyPI package alone does not add KiSim to KiCad. This only
@@ -114,9 +115,23 @@ def _check_ours(target: Path) -> None:
         raise InstallError(f"{target} exists and is not KiSim. Move it away first.")
 
 
+def check_model(path: Path) -> int:
+    """Say what is wrong with a file of the user's own parts, or what it adds."""
+    from kisim.library import user
+
+    try:
+        kinds = user.read(path)
+    except user.ModelFileError as error:
+        print(f"{path}:\n{error}", file=sys.stderr)
+        return 1
+    print(f"{path} is fine. It gives: {', '.join(kind.role for kind in kinds)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="kisim", description="Install the KiSim plugin into KiCad, or remove it."
+        prog="kisim",
+        description="Install the KiSim plugin into KiCad, remove it, or check a model.",
     )
     parser.add_argument("--version", action="version", version=f"KiSim {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -130,7 +145,12 @@ def main(argv: list[str] | None = None) -> int:
             type=Path,
             help="KiCad's plugin folder (default: that of the newest KiCad found)",
         )
+    text = "check a file with parts of your own"
+    command = commands.add_parser("check-model", help=text, description=f"{text}. Runs the file.")
+    command.add_argument("file", type=Path)
     options = parser.parse_args(argv)
+    if options.command == "check-model":
+        return check_model(options.file)
     try:
         plugins = options.plugins_dir or plugins_folder()
         if options.command == "install":

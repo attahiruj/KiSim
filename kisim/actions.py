@@ -23,6 +23,7 @@ def start() -> int:
     from kisim.session.app import App  # needs Tk and ngspice, which the other actions do not
 
     try:
+        _load_models()
         with link.connect() as kicad:
             _add_library(kicad)
             App(kicad.get_schematic()).run()
@@ -83,6 +84,15 @@ def parts_report(snapshot: link.Snapshot) -> str:
             label = f"{pin.number} ({pin.name})" if pin.name else pin.number
             lines.append(f"      pin {label} -> {pin.net or 'NOT CONNECTED'}")
     return "\n".join(lines)
+
+
+def _load_models() -> None:
+    """Add the user's own parts to KiSim's library, saying which files could not be used."""
+    from kisim.library import user
+    from kisim.ui.panel import settings_path
+
+    for message in user.load(settings_path().with_name("models")):
+        print(f"KiSim: {message}", file=sys.stderr)
 
 
 def _add_library(kicad) -> None:

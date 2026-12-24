@@ -63,6 +63,8 @@ pyproject.toml         the PyPI package, and settings for the development tools
 .github/workflows/     tests on each push, and releases on each version tag
 tools/package.py       builds the package for KiCad's Plugin and Content Manager
 tools/make_examples.py builds the example schematics through a headless KiCad
+tools/benchmark.py     how fast circuits with chips run
+native/                C code that makes circuits with chips faster; optional
 kisim/
   actions.py           what each toolbar action does
   cli.py               the PyPI package's `kisim install` command
@@ -71,8 +73,18 @@ kisim/
     kind.py            the interface every kind implements
     sketch.py          the shapes kinds draw themselves with
     ratings.py         rated volts and amps, shared by lamps and buzzers
-    sources/  passives/  semiconductors/  indicators/  inputs/  instruments/
+    variant.py         families: one kind for several part numbers, a row of data each
+    sensor.py          what sensors share: the quantities they sense, and how analog ones answer
+    checks.py          checks a kind against the interface
+    user.py            parts from the user's own files
+    chip.py            what parts with a behaviour of their own share, such as digital sensors
+    sources/  passives/  semiconductors/  indicators/  inputs/  sensors/  instruments/
+  logic/               behaviour models: events in simulated time, pins and digital nets
+    model.py           what a chip's behaviour is written with
+    bench.py           tries a model by itself
   engine/              solvers: DC steady states, and real-time transients (ngspice)
+    cosim.py           runs chips' models beside ngspice, on one clock
+    native.py          finds KiSim's compiled code, if any
   scope/               the oscilloscope's recording, trigger, measurements and settings
   kicad/               reading the schematic and drawing on it, and adding KiSim's library
   ui/
@@ -91,12 +103,115 @@ examples/              the example projects
 
 ## Adding a part
 
-Everything about one kind of part lives in one module under `kisim/library`. To add one, such
-as a light sensor:
+Write only what is new about the part:
 
-1. Create `kisim/library/sensors/` with an `__init__.py` saying what belongs there, if it does
-   not exist yet.
-2. In `sensors/light.py`, subclass `Kind` from `kisim/library/kind.py`. Set its `role`, `pins`
+| The part differs from one KiSim has in | You write | Example |
+|---|---|---|
+| Numbers, such as a scale, range or threshold | A row in the family's `variants` | `TMP36` beside `LM35` in `sensors/temperature.py` |
+| One step of behaviour | A subclass that overrides that method | `Pmos` beside `Nmos` in `semiconductors/mosfet.py` |
+| What it senses, answering as others do | A subclass of `AnalogOutput` or `Resistive` | `sensors/thermistor.py` |
+| What it does over time, such as a protocol | A subclass of `Chip` with a `Model` | `sensors/humidity.py` |
+| Everything | A subclass of `Kind` | `inputs/potentiometer.py` |
+
+### A new part number
+
+Add a `Variant` to the family, with its name, its KiCad symbols, and the same data as the other
+rows, from the datasheet's typical column. The tests check every row by themselves. A family is a
+`Family` (`library/variant.py`): one class says how its parts behave, and `KiSim.Part` on the
+schematic names the row.
+
+### A new sensor
+
+List what it senses as `Quantity` objects. `Sensor` (`library/sensor.py`) then gives it the
+`KiSim.Temperature`-like fields, the − and + buttons, and typed values. `AnalogOutput` adds a supply
+and a voltage output, and `Resistive` a resistance, so a whole sensor can be this short:
+
+```python
+"""Strain gauges. KiSim.Strain is the strain at Start, in percent."""
+
+from kisim.library.sensor import Quantity, Resistive
+
+
+class StrainGauge(Resistive):
+    role = "straingauge"
+    quantities = (Quantity("strain", "%", default=0.0, low=-1.0, high=1.0, step=0.1),)
+
+    def params(self, part):
+        return self.sensed(part)
+
+    def ohms(self, values, params):
+        return 350 * (1 + 0.02 * values["strain"])
+
+
+KIND = StrainGauge()
+```
+
+Make a shared base when a second part needs it, not before.
+
+### A digital chip
+
+A part that follows a protocol is a `Chip` (`library/chip.py`) with a `Model` (`logic/model.py`).
+The `Chip` names its pins; the `Model` says what happens on them. A model never waits: it asks to
+be called, when a pin changes or after a time.
+
+```python
+"""A chip that answers a rising edge on IN with a 10 us pulse on OUT."""
+
+from kisim.library.chip import Chip
+from kisim.logic.model import Model
+
+
+class PulserModel(Model):
+    def start(self):
+        self.pin("OUT").drive(False)
+        self.pin("IN").watch(self.on_in)
+
+    def on_in(self, high):
+        if high:
+            self.pin("OUT").drive(True)
+            self.after(10e-6, lambda: self.pin("OUT").drive(False))
+
+
+class Pulser(Chip):
+    role = "pulser"
+    signals = (("IN",), ("OUT",))
+
+    def params(self, part):
+        return self.wired(part)
+
+    def model(self, params):
+        return PulserModel(params)
+
+
+KIND = Pulser()
+```
+
+`release()` lets go of a pin, `pull(up=10e3)` pulls it, `volts` reads it, and `quantities` holds
+what a chip that is also a `Sensor` senses. `start()` is called each time the chip gets power.
+
+Try a model with `Bench` (`logic/bench.py`), which needs neither KiCad nor ngspice: it powers the
+chip, drives its pins and lists every edge with its time. `tests/library/sensors/test_humidity.py`
+checks the DHT sensors against their datasheet that way.
+
+How it runs (`engine/cosim.py`): chips act at exact times, on the circuit and on each other, as
+ngspice's time steps are cut to end where a pin changes. A chip sees the circuit's own voltages
+change up to one step late, 100 µs at most unless the step is set otherwise. Nets with only chips
+and pull-up resistors on them do without ngspice, which is far faster, unless a scope watches them.
+
+Many changing pins are slow in Python. `native/source.c` does the busiest part in C:
+
+```sh
+cc -O2 -shared -fPIC -o /tmp/kisim.so native/source.c
+KISIM_NATIVE=/tmp/kisim.so .venv/bin/python tools/benchmark.py
+```
+
+### A new kind
+
+Everything about one kind of part lives in one module under `kisim/library`. To add one:
+
+1. Create its category's package, such as `kisim/library/sensors/`, with an `__init__.py` saying
+   what belongs there, if it does not exist yet.
+2. In a module there, subclass `Kind` from `kisim/library/kind.py`. Set its `role`, `pins`
    and the stock KiCad symbols it adopts, and override what it needs: `params()` to read its
    fields, `spice()` for the netlist, `results()` for what it reports, the input methods if
    clicks change it, `adjust()`, `setting()` and `typed()` with `adjustable = True` if it gets
@@ -110,11 +225,15 @@ as a light sensor:
    KiCad's own. A drawing runs between the two pins named by `frame`; for a part whose pins are
    not on one line, `side` names a pin its drawing faces.
 3. List the module in `_MODULES` in `kisim/library/__init__.py`.
-4. Add tests under `tests/library/sensors/`. `tests/library/test_kinds.py` already checks
+4. Add tests under `tests/library`, in the same category. `tests/library/test_kinds.py` already checks
    every kind against the interface, and `tests/library/test_stock_symbols.py` checks its stock
    symbols and their pins against KiCad's installed libraries.
 
 No other file changes. A test fails if code outside the library names a role.
+
+The same module also works unchanged from the user's own
+[models folder](parts.md#add-your-own-parts), which is a quick way to try one out.
+`kisim check-model` runs the checks in `library/checks.py` on it, as the tests do.
 
 ## Examples
 

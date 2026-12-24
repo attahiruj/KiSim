@@ -8,7 +8,10 @@ import pytest
 from kisim import library
 from kisim.circuit.errors import ModelError
 from kisim.circuit.schematic import Part
+from kisim.library import checks
+from kisim.library.chip import Chip
 from kisim.library.kind import Kind
+from kisim.library.sensor import Sensor
 from kisim.library.sketch import Circle, Line
 
 KINDS = list(library.KINDS.values())
@@ -17,6 +20,8 @@ IDS = [kind.role for kind in KINDS]
 
 def _params(kind: Kind) -> dict:
     """Plausible params for kinds whose drawing or input reads them."""
+    if isinstance(kind, Sensor):
+        return checks.example(kind, min(kind.stock))[1]
     return {
         "color": "red", "vf": 2.0, "mode": "toggle", "ohms": 1.0, "volts": 1.0, "amps": 1.0,
         "position": 0.5, "zigzag": False, "step": 0.5,
@@ -39,14 +44,7 @@ def test_roles_and_stock_symbols_are_unique():
 
 @pytest.mark.parametrize("kind", KINDS, ids=IDS)
 def test_kind_is_complete(kind: Kind):
-    assert kind.role and re.fullmatch(r"[a-z]+", kind.role)
-    assert _module_doc(kind), f"{kind.role}: say what the part is in its module docstring"
-    if kind.in_circuit:
-        assert type(kind).spice is not Kind.spice, f"{kind.role} takes part but has no spice()"
-    else:
-        assert not kind.measures_current
-    fields = kind.stock_fields("", "dc=1")
-    assert fields is None or fields["KiSim.Role"] == kind.role
+    assert checks.problems(kind) == []
 
 
 @pytest.mark.parametrize("kind", [k for k in KINDS if k.body_mm > 0], ids=lambda k: k.role)
@@ -65,12 +63,13 @@ def test_inputs_change_on_click_or_buttons_and_reach_the_netlist(kind: Kind):
     params = _params(kind)
     state = kind.initial_input(params)
     assert kind.clickable or kind.adjustable, "an input nothing can change"
+    to_netlist = not isinstance(kind, Chip)  # a chip's model gets its input instead
     if kind.clickable:
         assert kind.click(state) != state
-        assert kind.apply_input("0", kind.click(state), params)
+        assert kind.apply_input("0", kind.click(state), params) or not to_netlist
     if kind.adjustable:
         assert kind.adjust(state, 1, params) != state
-        assert kind.apply_input("0", kind.adjust(state, 1, params), params)
+        assert kind.apply_input("0", kind.adjust(state, 1, params), params) or not to_netlist
         assert kind.setting(state, params)
 
 
@@ -129,12 +128,6 @@ def test_only_the_library_names_roles():
         if pattern.search(line)
     ]
     assert not offenders, "\n".join(offenders)
-
-
-def _module_doc(kind: Kind) -> bool:
-    import sys
-
-    return bool(sys.modules[type(kind).__module__].__doc__)
 
 
 def test_kisims_own_library_is_found_under_the_names_kicad_gives_it():

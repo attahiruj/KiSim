@@ -1,19 +1,23 @@
 """KiSim's library of parts: one module per kind of part, grouped by category.
 
-To add a kind, such as a sensor:
+A part that differs only in numbers from one KiSim has, such as another MOSFET, is a new row in
+its family's `variants` (see library/variant.py). To add a kind, such as a new sort of sensor:
 
 1. Write a module in the right category, or a new category package such as library/sensors,
-   with a Kind subclass (see library/kind.py) and a module-level KIND instance. A module with
+   with a subclass of Kind (see library/kind.py), or of a base such as Sensor, and a module-level KIND instance. A module with
    closely related kinds, such as NPN and PNP transistors, has a KINDS tuple instead.
 2. List that module in _MODULES below.
 3. Add its tests under tests/library, in the same category.
 
 Nothing else in KiSim names specific kinds, so that is all it takes.
+
+The same kind of module also works from a folder of the user's own: see library/user.py.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from kisim.library.indicators import buzzer, lamp, led
 from kisim.library.inputs import button, changeover, potentiometer, switch
@@ -21,6 +25,7 @@ from kisim.library.instruments import oscilloscope, probe
 from kisim.library.kind import Kind
 from kisim.library.passives import capacitor, fuse, inductor, resistor
 from kisim.library.semiconductors import bjt, diode, mosfet, zener
+from kisim.library.sensors import humidity, photoresistor, temperature, thermistor
 from kisim.library.sources import isource, vsource, waveform
 
 _MODULES = (
@@ -29,17 +34,29 @@ _MODULES = (
     diode, zener, bjt, mosfet,
     led, lamp, buzzer,
     button, switch, changeover, potentiometer,
+    temperature, thermistor, photoresistor, humidity,
     probe, oscilloscope,
 )  # fmt: skip
 
-KINDS: dict[str, Kind] = {
-    kind.role: kind
-    for module in _MODULES
-    for kind in getattr(module, "KINDS", None) or (module.KIND,)
-}
-_BY_SYMBOL = {symbol: kind for kind in KINDS.values() for symbol in kind.stock}
+BUILT_IN: tuple[Kind, ...] = tuple(
+    kind for module in _MODULES for kind in getattr(module, "KINDS", None) or (module.KIND,)
+)
+KINDS: dict[str, Kind] = {}
+_BY_SYMBOL: dict[str, Kind] = {}
 _OWN = re.compile(r"\w*KiSim(_\d+)?")
 _COPY = re.compile(r"_\d+$")
+
+
+def use(kinds: Iterable[Kind]) -> None:
+    """Make these the kinds KiSim knows. Normally BUILT_IN; library/user.py adds the user's."""
+    kinds = list(kinds)
+    KINDS.clear()
+    KINDS.update((kind.role, kind) for kind in kinds)
+    _BY_SYMBOL.clear()
+    _BY_SYMBOL.update((symbol, kind) for kind in kinds for symbol in kind.stock)
+
+
+use(BUILT_IN)
 
 
 def kind(role: str) -> Kind | None:

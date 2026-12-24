@@ -17,6 +17,7 @@ import time
 from typing import Any
 
 from kisim.circuit.model import Circuit
+from kisim.engine.cosim import Cosim, has_chips
 from kisim.engine.ngspice import (
     EngineError,
     VecValuesAll,
@@ -25,6 +26,8 @@ from kisim.engine.ngspice import (
     netlist,
     nodes,
 )
+from kisim.library.chip import Chip
+from kisim.logic.scheduler import LogicError
 from kisim.scope.capture import Capture
 
 DEFAULT_STEP = 1e-4  # seconds; the largest step ngspice takes when nothing sets a smaller one
@@ -75,6 +78,7 @@ class TransientEngine:
         self.max_step = max_step or step_for(circuit)
 
         self._states: dict[str, Any] = initial_inputs(circuit.components)
+        self._cosim: Cosim | None = None  # runs the chips, in a circuit that has any
         self._results: dict[str, dict[str, float]] = {}
         self._voltages: dict[str, float] = {}
 
@@ -83,6 +87,7 @@ class TransientEngine:
         self._got = threading.Event()
         self._snapshot: dict[str, float] = {}
         self._columns: _Columns | None = None
+        self._chip_volts: dict[str, float] = {}  # of the nets the chips need, at the latest step
         self._failure: str | None = None
         self.time = 0.0  # simulated seconds at the latest step
 
@@ -98,6 +103,7 @@ class TransientEngine:
     def start(self) -> None:
         """Start simulating, from the circuit's DC operating point at time 0."""
         self._spice.on_data = self._receive
+        self._spice.on_step = self._advance if self._cosim is not None else None
         self._origin = time.monotonic()
         self._started, self._paused = True, False
         self._spice.run_in_background()
@@ -133,7 +139,7 @@ class TransientEngine:
     def stop(self) -> None:
         if self._started:
             self._spice.halt()
-            self._spice.on_data = None
+            self._spice.on_data = self._spice.on_step = None
             self._started = False
 
     def restart(self, max_step: float | None = None) -> None:
@@ -182,6 +188,8 @@ class TransientEngine:
             self._spice.halt()
         for command in commands:
             self._spice.command(command)
+        if isinstance(component.kind, Chip):
+            self._cosim.set_input(uuid, state)
         if running:
             self._spice.resume()
 
@@ -238,7 +246,13 @@ class TransientEngine:
 
     def _load(self) -> None:
         step = f"{self.max_step:.6g}"
+        if has_chips(self._circuit):
+            self._cosim = Cosim(self._circuit, self.capture.nets, self._states)
+            self._components = self._cosim.components
+            self._spice.follow(self._cosim.table)
         lines = netlist(self._components, self._nodes)
+        if self._cosim is not None:
+            lines += self._cosim.netlist(self._nodes)
         # Keep nothing in ngspice's memory: every step comes through _receive instead
         lines += [".save none", f".tran {step} {STOP_TIME:g} 0 {step}", ".end"]
         self._spice.load(lines)
@@ -262,7 +276,12 @@ class TransientEngine:
         try:
             vectors = data.vecsa
             if self._columns is None:
-                self._columns = _Columns(data, [self._nodes[n] for n in self.capture.nets])
+                needs = self._cosim.needs if self._cosim is not None else []
+                self._columns = _Columns(
+                    data,
+                    [self._nodes[n] for n in self.capture.nets],
+                    {net: self._nodes[net] for net in needs},
+                )
             columns = self._columns
             now = vectors[columns.time].contents.creal
             self.time = now
@@ -271,6 +290,10 @@ class TransientEngine:
                     now,
                     [vectors[c].contents.creal if c >= 0 else 0.0 for c in columns.watched],
                 )
+            if columns.chips:
+                self._chip_volts = {
+                    net: vectors[c].contents.creal for net, c in columns.chips.items()
+                }
             if self._want.is_set():
                 self._snapshot = {
                     name: vectors[c].contents.creal for name, c in columns.every.items()
@@ -287,15 +310,29 @@ class TransientEngine:
         except Exception as error:  # noqa: BLE001 - an exception here would reach ngspice
             self._failure = f"KiSim could not read ngspice's results: {error}"
 
+    def _advance(self, now: float, step: float) -> float:
+        """Between two time steps, in ngspice's thread: let the chips catch up. Returns how long
+        the next step may be. Must not raise."""
+        if self._failure or now < self.time:
+            return step
+        try:
+            return self._cosim.advance(now, step, self._chip_volts)
+        except LogicError as error:
+            self._failure = str(error)
+        except Exception as error:  # noqa: BLE001 - an exception here would reach ngspice
+            self._failure = f"KiSim could not run the chips: {error}"
+        return step
+
 
 class _Columns:
     """Where each vector sits in ngspice's per-step data, found from the first step."""
 
-    def __init__(self, data: VecValuesAll, watched_nodes: list[str]):
+    def __init__(self, data: VecValuesAll, watched_nodes: list[str], chip_nodes: dict[str, str]):
         names = [data.vecsa[i].contents.name.decode().lower() for i in range(data.veccount)]
         position = {name: i for i, name in enumerate(names)}
         if "time" not in position:
             raise EngineError("ngspice sent no time")
         self.time = position["time"]
         self.every = {name: i for name, i in position.items() if name != "time"}
+        self.chips = {net: position[node] for net, node in chip_nodes.items()}
         self.watched = [-1 if node == "0" else position.get(node, -1) for node in watched_nodes]

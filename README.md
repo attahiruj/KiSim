@@ -49,6 +49,8 @@ what to fix.
 - **Click parts** to change them: push buttons, switches, potentiometers and fuses. Sources and
   potentiometers get − and + buttons during a run; double-click the value between them to type
   one.
+- **Set what sensors sense**: − and + change the temperature or light of LM35, TMP36 and MCP9700
+  sensors, thermistors and photoresistors.
 - **Probe** by clicking a wire or part, or place test points and voltmeters to see values on the
   sheet.
 - **Use the oscilloscope**: up to 8 channels, trigger, autoset, cursors, math, XY and CSV export.

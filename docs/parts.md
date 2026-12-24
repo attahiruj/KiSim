@@ -4,6 +4,7 @@
 - [Clicking parts](#clicking-parts): what clicks, − and + and double clicks do during a run
 - [Probes](#probes): reading voltages and currents
 - [Set up your own schematic](#set-up-your-own-schematic): the symbols KiSim knows, and its fields
+- [Add your own parts](#add-your-own-parts): a folder for part models you write or are given
 
 ## The floating window
 
@@ -55,6 +56,9 @@ across the screen.
 | DC voltage source (`VDC`, `Battery`, `Battery_Cell`) | about a tenth of the value set (1 V for 9 V), or `KiSim.Step` | `7.5 V`, `500mV`, `7.5` (volts) |
 | DC current source (`IDC`) | about a tenth of the value set (100 µA for 1 mA), or `KiSim.Step` | `2 mA`, `2m`; a plain `2` is 2 A |
 | Potentiometer | a tenth of the track, towards pin 3 (−) or pin 1 (+) | `25 %`, `25` (percent) |
+| Temperature sensor, thermistor | 1 °C | `21.5 °C`, `21.5` |
+| DHT11, DHT22 | 1 °C or 1 %. Click the sensor to choose which | `21.5 °C`, `60 %` |
+| Photoresistor | 1, 2, 5, 10, 20... lux, down to 0 | `300 lx`, `300` |
 
 - **Click − or +** to step the setting. Rapid taps each count.
 - **Click the setting** to read the part's values.
@@ -131,6 +135,10 @@ you can undo with Ctrl+Z:
 | `Device:LED`, `LED_Small`, `LED_Filled`, `LED_Small_Filled` | LED. Colour from the Value if it names one (`LED green`), else red. Vf by colour. |
 | `Device:Lamp` | Lamp, rated from the Value (`12V 100mA`, `6V 3W`), else 5 V 100 mA |
 | `Device:Buzzer` | Buzzer, rated from the Value (`5V 30mA`), else 5 V 30 mA |
+| `Sensor_Temperature:LM35-D`, `LM35-LP`, `LM35-NEB`, `TMP36xS`, `MCP9700` and `MCP9700A` variants | Temperature sensor with a voltage output, at 25 °C |
+| `Device:Thermistor_NTC`, `_US` | NTC thermistor, using the Value as its resistance at 25 °C (`10k`), B 3950 |
+| `Device:R_Photo` | Photoresistor, a GL5528 at 100 lux, or a GL5516 if the Value says so |
+| `Sensor:DHT11`, `Sensor:AM2302` (a DHT22) | Temperature and humidity sensor with its one-wire reply, for a chip to read. Needs a pull-up resistor |
 | `Switch:SW_Push` | Push button, toggling |
 | `Switch:SW_SPST`, `SW_DIP_x01` | Switch, starting open |
 | `Switch:SW_SPDT`, `SW_Push_SPDT` | Changeover switch, starting on A |
@@ -159,6 +167,10 @@ tune a part, stop, edit its fields in its Properties, and start again. For other
 | LED | `KiSim.Role=led`, `KiSim.Vf=2.0`, `KiSim.Color=red` |
 | Lamp | `KiSim.Role=lamp`, `KiSim.V=12`, `KiSim.I=0.1` (its rating) |
 | Buzzer | `KiSim.Role=buzzer`, `KiSim.V=5`, `KiSim.I=0.03` (its rating) |
+| Temperature sensor | `KiSim.Role=tempsensor`, `KiSim.Part=LM35`, `TMP36` or `MCP9700`, optionally `KiSim.Temperature=25`. Pins `+Vs`, `VOUT`, `GND`. |
+| NTC thermistor | `KiSim.Role=thermistor`, `KiSim.Beta=3950`, optionally `KiSim.Temperature=25`. The Value is the resistance at 25 °C. |
+| Photoresistor | `KiSim.Role=photoresistor`, `KiSim.Part=GL5528` or `GL5516`, optionally `KiSim.Light=100` (lux) |
+| DHT sensor | `KiSim.Role=dht`, `KiSim.Part=DHT11` or `DHT22`, optionally `KiSim.Temperature=25`, `KiSim.Humidity=50`. Pins `VDD`, `DATA`, `GND`. |
 | Push button | `KiSim.Role=button`, `KiSim.Mode=toggle` |
 | Switch | `KiSim.Role=switch` |
 | Changeover switch | `KiSim.Role=changeover`. Pins `A`, `B` (common), `C`. |
@@ -175,3 +187,23 @@ LED colours: red, green, blue, yellow, orange, white.
 
 If Start / Stop does nothing, click the warning icon at the bottom right of the KiCad window. It
 says what to fix.
+
+## Add your own parts
+
+KiSim also reads part models from a folder of your own, at each Start:
+
+| System | Folder |
+|---|---|
+| Linux | `~/.config/kisim/models` |
+| Windows | `%APPDATA%\kisim\models` |
+| macOS | `~/Library/Application Support/kisim/models` |
+
+Each `.py` file there is one model, written just as KiSim's own are (see
+[development.md](development.md#adding-a-part)). To check one before using it, run
+`kisim check-model my_sensor.py`, from the [PyPI package](../README.md#other-ways-to-install).
+A file with a mistake is left out, and the warning icon at the bottom right of the KiCad window
+says why once the run ends.
+
+**These files are programs, and run with your permissions.** Only put ones there that you wrote or
+trust. KiSim never loads any from a project's folder, so opening someone's schematic is safe. A
+schematic that uses your own part needs that file on every computer that simulates it.

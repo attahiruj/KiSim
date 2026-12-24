@@ -68,6 +68,11 @@ class Kind:
         names with `name`, the part's index, such as f"r{name}", so they stay unique."""
         raise NotImplementedError(self.role)
 
+    def fixed_ohms(self, params: dict) -> float | None:
+        """The resistance of a part that is only ever a plain resistor, or None. Nets with just
+        chips and such resistors on them can do without ngspice (see kisim.engine.cosim)."""
+        return None
+
     def period(self, params: dict) -> float | None:
         """The shortest time over which the part changes by itself, such as a sine's period,
         so that a transient simulation can take steps small enough. None if it does not."""

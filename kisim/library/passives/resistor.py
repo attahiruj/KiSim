@@ -27,5 +27,8 @@ class Resistor(Kind):
         plus, minus = nodes
         return [f"r{name} {plus} {minus} {params['ohms']:.12g}"]
 
+    def fixed_ohms(self, params):
+        return params["ohms"]
+
 
 KIND = Resistor()
