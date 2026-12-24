@@ -12,6 +12,7 @@ from kisim.library.kind import Kind
 from kisim.logic.model import Model, Pin
 
 MOST_PINS = 128  # on one chip
+FEED_OHMS = 0.1  # of a board's own supplies
 TIE_OHMS = 1e-3  # between pins that are one inside the chip, such as two GND pins
 LEAK_OHMS = 100e6  # of a pin that is let go
 
@@ -43,40 +44,65 @@ class Chip(Kind):
         """What it draws for itself."""
         return 1e-3
 
+    def own_supply(self, params: dict) -> float | None:
+        """Volts, for a board with a supply of its own, such as from USB. Its supply pin, which
+        need not be connected, then gives that to the circuit."""
+        return None
+
     # --- What Chip does with those
 
     @property
     def pins(self) -> tuple[tuple[str, ...], ...]:
         return (self.supply_pin, self.ground_pin, *self.signals)
 
+    def needs_supply(self, part) -> bool:
+        """Whether its supply pin must be connected."""
+        return True
+
+    def signals_of(self, part) -> tuple[tuple[str, ...], ...]:
+        """The signal pins of this part, where they differ within the kind."""
+        return self.signals
+
+    def feeds_of(self, part) -> tuple[tuple[tuple[str, ...], float], ...]:
+        """Pins that give the circuit a fixed voltage, on a board: their names, and the volts."""
+        return ()
+
     def nets(self, part):
         return tuple(net for _, net in self._wired(part))
 
     def wired(self, part) -> dict:
-        """Params saying which pin each of nets() is: "supply", "ground" or a signal's name."""
-        return {"wired": tuple(name for name, _ in self._wired(part)), "digital": frozenset()}
+        """Params saying which pin each of nets() is: "supply", "ground", a signal's name, or a
+        feed's. "signals" are the names of all signal pins, connected or not, and "feeds" the
+        volts of each feed."""
+        return {
+            "wired": tuple(name for name, _ in self._wired(part)),
+            "signals": tuple(names[0] for names in self.signals_of(part)),
+            "feeds": {names[0]: volts for names, volts in self.feeds_of(part)},
+            "digital": frozenset(),
+        }
 
     def _wired(self, part) -> list[tuple[str, str]]:
         found = []
+        needed = ("supply", "ground") if self.needs_supply(part) else ("ground",)
         for name, names in (
             ("supply", self.supply_pin), ("ground", self.ground_pin),
-            *((names[0], names) for names in self.signals),
+            *((names[0], names) for names in self.signals_of(part)),
+            *((names[0], names) for names, _ in self.feeds_of(part)),
         ):  # fmt: skip
             pins = [p for p in part.pins if p.name in names] or [
                 p for p in part.pins if p.number in names
             ]
             if not pins:
                 raise ModelError(f"has no pin called {' or '.join(names)}")
-            nets = [pin.net for pin in pins if pin.net is not None]
-            if not nets and name in ("supply", "ground"):
+            nets = [pin.net for pin in pins if pin.wired]
+            if not nets and name in needed:
                 raise ModelError(f"pin {pins[0].name or pins[0].number} is not connected")
             found += [(name, net) for net in dict.fromkeys(nets)]
         return found
 
     def model_pins(self, params: dict) -> dict[str, Pin]:
         return {
-            names[0]: Pin(names[0], names[0] in params["wired"], self.drive_ohms)
-            for names in self.signals
+            name: Pin(name, name in params["wired"], self.drive_ohms) for name in params["signals"]
         }
 
     def sensed_now(self, state, params: dict) -> dict[str, float]:
@@ -92,8 +118,22 @@ class Chip(Kind):
                 lines.append(f"rt{name}_{len(lines)} {first[pin]} {node} {TIE_OHMS:g}")
             else:
                 first[pin] = node
-        supply, ground = first.pop("supply"), first.pop("ground")
-        lines.append(f"rs{name} {supply} {ground} {5 / self.supply_amps(params):.6g}")
+        ground = first.pop("ground")
+        own = self.own_supply(params)
+        if own is None:
+            supply = first.pop("supply")
+            lines.append(f"rs{name} {supply} {ground} {5 / self.supply_amps(params):.6g}")
+        else:
+            supply = f"own{name}"
+            lines.append(f"vo{name} {supply} {ground} {own:g}")
+            if "supply" in first:
+                lines.append(f"ro{name} {supply} {first.pop('supply')} {FEED_OHMS:g}")
+        for feed, volts in params["feeds"].items():
+            if feed in first:
+                lines += [
+                    f"vf{name}_{feed} own{name}_{feed} {ground} {volts:g}",
+                    f"rf{name}_{feed} own{name}_{feed} {first.pop(feed)} {FEED_OHMS:g}",
+                ]
         for j, (pin, node) in enumerate(first.items()):
             lines.append(f"rl{name}_{j} {node} {ground} {LEAK_OHMS:g}")
             if pin in params["digital"]:
@@ -112,7 +152,12 @@ class Chip(Kind):
         return []  # its model gets it instead, through kisim.engine.cosim
 
     def results(self, currents, voltages, params):
-        """i is the supply current, and v the supply voltage."""
+        """i is the supply current, and v the supply voltage. On a board with its own supply, i
+        is what it gives to the circuit from it."""
         wired = params["wired"]
+        own = self.own_supply(params)
+        if own is not None:
+            given = -sum(i for pin, i in zip(wired, currents) if pin == "supply")
+            return {"i": given, "v": own}
         amps = sum(i for pin, i in zip(wired, currents) if pin == "supply")
         return {"i": amps, "v": voltages[wired.index("supply")] - voltages[wired.index("ground")]}

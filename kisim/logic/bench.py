@@ -21,7 +21,8 @@ from kisim.logic.system import DigitalNet, System
 
 class Bench:
     def __init__(self, kind, fields: dict[str, str] | None = None, value="", supply: float = 5.0):
-        names = [names[0] for names in kind.pins]
+        pins_for = kind.pins_for((fields or {}).get("KiSim.Part", ""))
+        names = [names[0] for names in pins_for]
         pins = [PartPin(str(i + 1), name, name) for i, name in enumerate(names)]
         fields = {"KiSim.Role": kind.role, **(fields or {})}
         part = Part("uuid-U1", "U1", value, fields, pins)

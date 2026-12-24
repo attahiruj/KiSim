@@ -1,12 +1,16 @@
-"""Events in simulated time, run in order."""
+"""Events in simulated time, run in order. Beside them go runners: things that are always busy,
+such as a processor, and so run in stretches from one event to the next."""
 
 from __future__ import annotations
 
 import heapq
 import itertools
+import math
 from collections.abc import Callable
+from typing import Protocol
 
 BUSIEST = 10_000  # events at one instant before deciding that they never end
+APART = 10e-6  # seconds two runners may get apart, and so see each other's changes late
 
 
 class LogicError(Exception):
@@ -24,8 +28,16 @@ class Event:
         self.action = None
 
 
+class Runner(Protocol):
+    time: float  # how far it has run
+
+    def run(self, until: float) -> None:
+        """Go on from `time`, up to `until`. May stop sooner, if it set an event for then."""
+
+
 class Scheduler:
     def __init__(self):
+        self.runners: list[Runner] = []
         self.now = 0.0
         self._queue: list[tuple[float, int, Event]] = []
         self._order = itertools.count()  # events at the same time run as they were added
@@ -42,7 +54,10 @@ class Scheduler:
         return self._queue[0][0] if self._queue else None
 
     def run_next(self, limit: float) -> bool:
-        """Run the next event if it is due by `limit`. Whether there was one."""
+        """Run the next event if it is due by `limit`. Whether there was one. Runners get as far
+        as that event, or `limit`."""
+        if self.runners:
+            self._run_beside(limit)
         time = self.next_time()
         if time is None or time > limit:
             return False
@@ -54,6 +69,16 @@ class Scheduler:
         action, event.action = event.action, None
         action()
         return True
+
+    def _run_beside(self, limit: float) -> None:
+        while self.runners:
+            time = self.next_time()
+            until = limit if time is None else min(time, limit)
+            runner = min(self.runners, key=lambda r: r.time)
+            if runner.time >= until - 1e-12:
+                return
+            apart = APART if len(self.runners) > 1 else math.inf
+            runner.run(min(until, runner.time + apart))
 
     def run(self, until: float) -> None:
         """Run every event up to and including `until`, and move the time there."""

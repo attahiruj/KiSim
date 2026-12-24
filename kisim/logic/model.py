@@ -88,9 +88,13 @@ class Model:
         self._scheduler = None
         self._guard = None
         self._events: list[Event] = []
+        self._runners: list[_Guarded] = []
 
     def start(self) -> None:
         """The chip has just got power."""
+
+    def stop(self) -> None:
+        """The chip has lost its power."""
 
     def sensed(self) -> None:
         """What it senses was changed by hand. Most sensors just read quantities when asked."""
@@ -113,6 +117,12 @@ class Model:
         self._events.append(event)
         return event
 
+    def run_beside(self, runner) -> None:
+        """Run a processor along with the events (see kisim.logic.scheduler.Runner)."""
+        beside = _Guarded(runner, self._guard)
+        self._runners.append(beside)
+        self._scheduler.runners.append(beside)
+
     # --- For whoever runs the model
 
     def attach(self, scheduler, guard: Callable[[Callable[[], None]], None]) -> None:
@@ -121,6 +131,10 @@ class Model:
 
     def detach(self) -> None:
         """Forget all it asked for, and let go of its pins."""
+        self.stop()
+        for runner in self._runners:
+            self._scheduler.runners.remove(runner)
+        self._runners = []
         for event in self._events:
             event.cancel()
         self._events = []
@@ -128,3 +142,17 @@ class Model:
             pin.pull()
             pin.release()
             pin.changed = None
+
+
+class _Guarded:
+    """A model's runner, whose failures are put down to the model's part."""
+
+    def __init__(self, runner, guard):
+        self._runner, self._guard = runner, guard
+
+    @property
+    def time(self) -> float:
+        return self._runner.time
+
+    def run(self, until: float) -> None:
+        self._guard(lambda: self._runner.run(until))

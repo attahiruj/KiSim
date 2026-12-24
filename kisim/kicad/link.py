@@ -90,11 +90,21 @@ def read(schematic: Schematic) -> Snapshot:
 
 def add_fields(schematic: Schematic, additions: dict[str, dict[str, str]]) -> None:
     """Add hidden fields to symbols, by UUID, as one change the user can undo."""
-    if not additions:
+    set_fields(schematic, additions, "KiSim: add simulation fields")
+
+
+def set_fields(schematic: Schematic, values: dict[str, dict[str, str]], message: str) -> None:
+    """Set fields of symbols, by UUID, as one change the user can undo, called `message` in
+    KiCad's history. Those a symbol lacks are added, hidden."""
+    if not values:
         return
-    symbols = schematic.get_items_by_id([KIID(value=uuid) for uuid in additions])
+    symbols = schematic.get_items_by_id([KIID(value=uuid) for uuid in values])
     for symbol in symbols:
-        for name, value in additions.get(symbol.id.value, {}).items():
+        for name, value in values.get(symbol.id.value, {}).items():
+            there = [f for f in symbol.proto.user_fields if f.name == name]
+            if there:
+                there[0].text.text = value
+                continue
             field = symbol.proto.user_fields.add()
             field.name = name
             field.text.text = value
@@ -111,7 +121,7 @@ def add_fields(schematic: Schematic, additions: dict[str, dict[str, str]]) -> No
     except Exception:
         schematic.drop_commit(commit)
         raise
-    schematic.push_commit(commit, "KiSim: add simulation fields")
+    schematic.push_commit(commit, message)
 
 
 def _library_symbol(symbol: SchematicSymbolInstance) -> str:

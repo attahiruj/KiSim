@@ -23,18 +23,20 @@ from kisim.library.indicators import buzzer, lamp, led
 from kisim.library.inputs import button, changeover, potentiometer, switch
 from kisim.library.instruments import oscilloscope, probe
 from kisim.library.kind import Kind
-from kisim.library.passives import capacitor, fuse, inductor, resistor
+from kisim.library.mcus import avr
+from kisim.library.passives import capacitor, crystal, fuse, inductor, resistor
 from kisim.library.semiconductors import bjt, diode, mosfet, zener
 from kisim.library.sensors import humidity, photoresistor, temperature, thermistor
 from kisim.library.sources import isource, vsource, waveform
 
 _MODULES = (
     vsource, isource, waveform,
-    resistor, capacitor, inductor, fuse,
+    resistor, capacitor, inductor, fuse, crystal,
     diode, zener, bjt, mosfet,
     led, lamp, buzzer,
     button, switch, changeover, potentiometer,
     temperature, thermistor, photoresistor, humidity,
+    avr,
     probe, oscilloscope,
 )  # fmt: skip
 

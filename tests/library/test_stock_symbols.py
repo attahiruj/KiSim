@@ -66,7 +66,7 @@ def test_stock_symbol_exists_and_its_pins_match(kind, symbol):
     if kind.role == "probe":
         return  # a probe takes one pin, or pins named + and -
     matched = []
-    for wanted in kind.pins:
+    for wanted in kind.pins_for(symbol):
         found = [p for p in pins if p[0] in wanted] or [p for p in pins if p[1] in wanted]
         assert found, f"{symbol} has no pin {' or '.join(wanted)}"
         matched.append(found[0])

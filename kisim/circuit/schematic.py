@@ -12,6 +12,11 @@ class Pin:
     name: str
     net: str | None
 
+    @property
+    def wired(self) -> bool:
+        """Whether anything is connected to it. KiCad gives a bare pin a net of its own."""
+        return self.net is not None and not self.net.startswith("unconnected-(")
+
 
 @dataclass(frozen=True)
 class Part:

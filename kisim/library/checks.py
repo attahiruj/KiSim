@@ -53,7 +53,7 @@ def variant_problems(family: Family, variant: Variant) -> list[str]:
     """What is wrong with a part number that no symbol stands for."""
     fields = {"KiSim.Role": family.role, PART_FIELD: variant.name}
     try:
-        part = Part("uuid-X1", "X1", "", fields, _pins(family))
+        part = Part("uuid-X1", "X1", "", fields, _pins(family, variant.name))
         _exercise(family, part, family.params(part))
     except Exception as error:  # noqa: BLE001 - whatever a model raises is its problem
         return [f"{variant.name}: {type(error).__name__}: {error}"]
@@ -62,7 +62,7 @@ def variant_problems(family: Family, variant: Variant) -> list[str]:
 
 def example(kind: Kind, symbol: str) -> tuple[Part, dict]:
     """A part drawn with one of the kind's stock symbols, wired up, and its params."""
-    pins = _pins(kind)
+    pins = _pins(kind, symbol)
     problem: ModelError | None = None
     for sim_params in SIM_PARAMS:
         for value in VALUES:
@@ -77,9 +77,11 @@ def example(kind: Kind, symbol: str) -> tuple[Part, dict]:
     raise problem or ModelError("stock_fields() never has fields for it")
 
 
-def _pins(kind: Kind) -> list[Pin]:
+def _pins(kind: Kind, name: str) -> list[Pin]:
+    """Pins for a stock symbol or part number, each on a net of its own."""
     return [
-        Pin(str(i + 1), names[0] if names else "", f"net{i}") for i, names in enumerate(kind.pins)
+        Pin(str(i + 1), names[0] if names else "", f"net{i}")
+        for i, names in enumerate(kind.pins_for(name))
     ]
 
 

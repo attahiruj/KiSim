@@ -13,6 +13,7 @@ from kipy.errors import ApiError, ConnectionError
 
 from kisim.circuit import convert, model, units
 from kisim.engine import Engine, EngineError
+from kisim.engine.cosim import has_chips
 from kisim.engine.ngspice import initial_inputs
 from kisim.engine.transient import TransientEngine, step_for
 from kisim.kicad import link
@@ -21,6 +22,7 @@ from kisim.scope import channels as scope_channels
 from kisim.scope import settings as scope_settings
 from kisim.scope.analysis import DIVISIONS_X
 from kisim.session import run_settings, state
+from kisim.session.programs import Programs
 from kisim.ui.entry import ValueEntry
 from kisim.ui.panel import Panel
 from kisim.ui.scope import ScopeWindow
@@ -35,6 +37,9 @@ AFTER_MENU = 0.3  # seconds for KiCad to act on a click in its menu, such as by 
 GIVE_UP_AFTER = 10.0  # seconds without an answer before deciding KiCad has closed
 REDRAW_EVERY = 0.2  # seconds between redraws of changing parts while running over time
 STEPS_PER_SCREEN = 500  # at least, across a scope's screen
+# The same with chips, which cost time at every step. Their edges are exact whatever the steps,
+# and ngspice takes smaller ones by itself where a signal bends
+STEPS_WITH_CHIPS = 200
 SHORTEST_HISTORY = 0.01  # seconds of recording kept at least
 READY = "Ready: press \u25b6 to start"  # shown while a run started paused waits
 
@@ -73,6 +78,8 @@ class App:
         self._scope_settings = {
             c.uuid: scope_settings.load(self._scope_key(c)) for c in self._scope_parts
         }
+        self._programs = Programs(self._circuit.components, self._file.parent)
+        self._steps_per_screen = STEPS_WITH_CHIPS if has_chips(self._circuit) else STEPS_PER_SCREEN
         self._run_settings = run_settings.load(str(self._file))
         if self._circuit.timed:
             self._engine = TransientEngine(
@@ -132,6 +139,7 @@ class App:
             # ngspice's thread needs Python for every step; let it in often
             sys.setswitchinterval(0.0005)
             self._open_scopes(panel.root)
+            self._programs.open(panel.root)
             self._engine.start()
             if self._ready:
                 self._engine.pause()  # at once, rather than at the first tick
@@ -143,21 +151,26 @@ class App:
                 now = time.monotonic()
                 for scope in self._scopes.values():
                     scope.update(now)
+                self._programs.update(now)
                 paused = state.is_paused(self.state_path)
                 if self._ready and not paused:
                     self._ready = False  # played
-                reading = self._failure or self.probe_reading() or (READY if self._ready else "")
+                reading = self._failure or self.probe_reading() or self._programs.notice()
+                reading = reading or (READY if self._ready else "")
                 panel.update(paused, reading)
                 self._wait()
             self._close_scopes()
+            self._programs.close()
             panel.close()
             if self._is_replaced():
                 return  # the newer KiSim has already cleaned up
+            self._patiently(self._view.stop)
             self._patiently(self._finish)
         except ConnectionError:
             pass  # KiCad closed, and took the unsaved live values with it
         finally:
             self._close_scopes()
+            self._programs.close()
             self._mouse.close()
             if self._taps is not None:
                 self._taps.close()
@@ -190,6 +203,8 @@ class App:
             self._protect(clicked, BODY)
         if body and clicked in self._scopes:
             self._scopes[clicked].show()
+        if body:
+            self._programs.show(clicked)
         control = self._view.control(clicked)
         if control is not None:
             # One of an adjustable part's buttons, or its setting, which probes it
@@ -391,7 +406,7 @@ class App:
             return self._run_settings.step
         finest = min(
             (
-                s.time_per_div * DIVISIONS_X / STEPS_PER_SCREEN
+                s.time_per_div * DIVISIONS_X / self._steps_per_screen
                 for s in self._scope_settings.values()
             ),
             default=None,
@@ -414,7 +429,7 @@ class App:
                 scope_settings.save(self._scope_key(component), settings)
                 if not settings.running:
                     return  # a held screen zooms what was recorded; no need for smaller steps
-                if engine.ensure_step(settings.time_per_div * DIVISIONS_X / STEPS_PER_SCREEN):
+                if engine.ensure_step(settings.time_per_div * DIVISIONS_X / self._steps_per_screen):
                     print(
                         f"KiSim: restarted the simulation with smaller steps for"
                         f" {component.reference}'s time base",
@@ -457,9 +472,19 @@ class App:
         return f"{text}\nsteps up to {units.si(engine.max_step, 's')}"
 
     def _finish(self) -> None:
-        self._view.stop()
-        if self._was_saved() and not self._schematic.is_document_modified():
+        """Once the schematic is as it was: keep the programs chosen, and clean its file."""
+        clean = self._was_saved() and not self._schematic.is_document_modified()
+        self._keep_programs()
+        if clean:
             self._schematic.save()
+
+    def _keep_programs(self) -> None:
+        """Write the programs chosen during the run to their symbols. Only while the view is
+        stopped, as dropping its live values would drop this too."""
+        chosen = self._programs.to_keep()
+        if chosen:
+            link.set_fields(self._schematic, chosen, "KiSim: choose program")
+            self._programs.kept()
 
     def _solve(self) -> None:
         try:
@@ -489,6 +514,7 @@ class App:
         if self._schematic.is_document_modified():
             return
         self._view.stop()
+        self._keep_programs()
         self._schematic.save()
         self._saved_at = _modified_time(self._file)
         self._view.start(self._parts)

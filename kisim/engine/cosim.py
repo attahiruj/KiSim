@@ -53,6 +53,7 @@ class Cosim:
         # Changes to pins that ngspice has yet to reach: when, which source, and its value
         self._pending: collections.deque[tuple[float, int, float]] = collections.deque()
         self._chips = {}
+        self._own: dict[int, float | None] = {}  # supply volts that are the chip's own, by id()
         self._wiring = []  # each chip, its supply and ground nets, and pins on ngspice's nets
         self._nets = {name: DigitalNet(name) for name in digital}
         self._rails: dict[str, float] = {}  # what each pull-up's supply was when last used
@@ -63,7 +64,7 @@ class Cosim:
             for component in circuit.components:
                 self._add_pull(net, name, component)
             self._system.add_net(net)
-        rails = [net for _, *supply, _ in self._wiring for net in supply]
+        rails = [net for _, *supply, _ in self._wiring for net in supply if net is not None]
         pins = [net for *_, pins in self._wiring for _, net in pins]
         self.needs = [n for n in dict.fromkeys(rails + pins) if n != circuit.ground]
 
@@ -84,7 +85,8 @@ class Cosim:
         self._volts.update(volts)
         for chip, supply, ground, pins in self._wiring:
             low = self._volts[ground]
-            chip.power(self._volts[supply] - low, low)
+            own = self._own[id(chip)]
+            chip.power(own if own is not None else self._volts[supply] - low, low)
             for pin, net in pins:
                 chip.sense(pin, self._volts[net])
         self._follow_rails()
@@ -96,6 +98,8 @@ class Cosim:
                 _, source, value = self._pending.popleft()
                 self.table[source] = value
                 changed = True
+            if changed:
+                step = min(step, EDGE)  # before running on, as chips soon read what they changed
             # With a change waiting, only finish the instant it happens at
             limit = self._pending[0][0] if self._pending else time + step
             if scheduler.run_next(limit):
@@ -104,8 +108,6 @@ class Cosim:
                 break
         for name, source in self._followers.items():
             self.table[source] = self._nets[name].volts
-        if changed:
-            step = min(step, EDGE)
         if self._pending:
             step = min(step, self._pending[0][0] - time)
         return step
@@ -132,7 +134,8 @@ class Cosim:
                     source_name(i, index, False), source_name(i, index, True),
                 )  # fmt: skip
         ours = [(pins[n], net) for n, net in nets.items() if n in pins and net not in self._nets]
-        self._wiring.append((chip, nets["supply"], nets["ground"], ours))
+        self._own[id(chip)] = kind.own_supply(params)
+        self._wiring.append((chip, nets.get("supply"), nets["ground"], ours))
 
     def _add_pull(self, net: DigitalNet, name: str, component: Component) -> None:
         ohms = component.kind.fixed_ohms(component.params)
@@ -170,7 +173,7 @@ def _on(component: Component, nets: list[str]) -> frozenset[str]:
 
 def _digital_nets(circuit: Circuit, watched: set[str]) -> list[str]:
     """The nets with nothing on them but chips' signal pins, and resistors to those chips' own
-    supplies or to ground."""
+    supplies, to what a board supplies, or to ground."""
     parts = collections.defaultdict(list)
     for component in circuit.components:
         if component.kind.in_circuit:
@@ -181,7 +184,7 @@ def _digital_nets(circuit: Circuit, watched: set[str]) -> list[str]:
         for component in circuit.components
         if isinstance(component.kind, Chip)
         for name, net in zip(component.params["wired"], component.nets)
-        if name in ("supply", "ground")
+        if name not in component.params["signals"]
     }
     found = []
     for net, components in parts.items():

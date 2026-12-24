@@ -39,7 +39,7 @@ class Oscilloscope(Kind):
         found = []
         for name in CHANNELS:
             pin = next((p for p in part.pins if p.name == name), None)
-            if pin is not None and pin.net is not None:
+            if pin is not None and pin.wired:
                 found.append((name, pin.net))
         return found
 
