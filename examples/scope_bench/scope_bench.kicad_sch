@@ -6,8 +6,8 @@
 	(paper "A4")
 	(title_block
 		(title "Oscilloscope bench: pulse, RC, RL and a sine")
-		(date "2026-12-22")
-		(rev "1")
+		(date "2026-12-24")
+		(rev "2")
 		(company "KiSim examples")
 	)
 	(lib_symbols
@@ -2253,23 +2253,25 @@
 		(dnp no)
 		(uuid "0f859be7-4831-46b5-b0bf-a5ffbc99a805")
 		(property "Reference" "L1"
-			(at 102.87 104.14 90)
+			(at 105.7883 102.87 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "10m"
-			(at 106.045 104.14 90)
+			(at 105.7883 105.41 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -2430,7 +2432,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "VPULSE"
+		(property "Value" "5 V, 1 kHz"
 			(at 67.056 44.704 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2510,6 +2512,7 @@
 		)
 		(property "Sim.Params" "y1=0 y2=5 td=0 tr=1u tf=1u tw=0.5m per=1m"
 			(at 66.04 46.99 0)
+			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -2845,23 +2848,25 @@
 		(dnp no)
 		(uuid "5da7e324-e78a-4b02-85b9-7bf0ceec166e")
 		(property "Reference" "SW1"
-			(at 127.635 64.77 0)
+			(at 127.254 63.5 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "Load"
-			(at 121.92 64.77 0)
+			(at 127.254 66.04 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3115,9 +3120,9 @@
 		(dnp no)
 		(uuid "7c915d44-ecc4-4b37-8c8c-646d81d4420d")
 		(property "Reference" "R1"
-			(at 90.17 52.578 90)
+			(at 90.17 49.403 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -3125,9 +3130,9 @@
 			)
 		)
 		(property "Value" "1k"
-			(at 90.17 54.61 90)
+			(at 90.17 51.943 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -3282,9 +3287,9 @@
 		(dnp no)
 		(uuid "9cb269f4-7760-4dca-95b4-410cc95be4ef")
 		(property "Reference" "R2"
-			(at 90.17 93.218 90)
+			(at 90.17 90.043 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -3292,9 +3297,9 @@
 			)
 		)
 		(property "Value" "100"
-			(at 90.424 97.79 90)
+			(at 90.17 92.583 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -3470,23 +3475,25 @@
 		(dnp no)
 		(uuid "c5ab7109-6f3b-4828-9b49-b51726b1b78d")
 		(property "Reference" "RV1"
-			(at 89.535 130.81 90)
+			(at 91.948 129.54 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Value" "10k"
-			(at 91.44 130.81 90)
+			(at 91.948 132.08 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
@@ -3606,7 +3613,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "VSIN"
+		(property "Value" "2 V, 3 kHz"
 			(at 67.31 135.636 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3663,6 +3670,7 @@
 		)
 		(property "Sim.Params" "dc=0 ampl=2 f=3k"
 			(at 67.31 138.176 0)
+			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects

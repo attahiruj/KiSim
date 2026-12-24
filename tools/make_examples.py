@@ -9,7 +9,10 @@ exactly as KiCad writes them. Junction dots go where three or more wire ends and
 
 Each part also says which net each of its pins is on. Once the sheet is drawn, the nets KiCad sees
 are checked against that, so a wire drawn wrong stops the build, and the circuit is checked to
-build as Start would build it.
+build as Start would build it. Text goes beside the parts, by sheet_text.py.
+
+ac_dc_blinker, scope_bench and dc_parts have been rearranged by hand since, so building one again
+loses that: change their sheets in KiCad instead, then run sheet_text.py on them.
 
 Needs KiCad 11's kicad-cli (KICAD_CLI if it is not the one on PATH), and KiSim's symbol library
 in KiCad's global symbol libraries for the oscilloscope (as `KiSim` or `PCM_KiSim`).
@@ -28,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 import kipy.schematic_types as st
+import sheet_text
 from kipy.common_types import TitleBlockInfo
 from kipy.geometry import Vector2
 from kipy.proto.common.types import LibraryType
@@ -88,8 +92,8 @@ class Example:
     grounds: list[Point]  # a ground symbol at each
     labels: list[tuple[str, Point]]  # a net name on a wire, read from the left
     notes_at: tuple[float, float] = (8, 66)
-    revision: str = "1"  # raise it, with the date, when an example changes
-    date: str = "2026-12-22"
+    revision: str = "2"  # raise it, with the date, when an example changes
+    date: str = "2026-12-24"
 
 
 EXAMPLES = [
@@ -120,7 +124,7 @@ EXAMPLES = [
                 "V1",
                 (10, 27.5),
                 {"+": "AC_IN", "-": "AC2"},
-                "VSIN",
+                "12 V, 50 Hz",
                 fields={"Sim.Params": "dc=0 ampl=12 f=50"},
             ),
             P("Switch:SW_SPST", "SW1", (15, 21), {"1": "AC_IN", "2": "AC_SW"}, "Power"),
@@ -232,7 +236,7 @@ EXAMPLES = [
                 "V1",
                 (8, 16),
                 {"+": "PULSE", "-": GROUND},
-                "VPULSE",
+                "5 V, 1 kHz",
                 fields={"Sim.Params": "y1=0 y2=5 td=0 tr=1u tf=1u tw=0.5m per=1m"},
             ),
             P("Device:R", "R1", (18.5, 20), {"1": "PULSE", "2": "RC"}, "1k", turn=90),
@@ -246,7 +250,7 @@ EXAMPLES = [
                 "V2",
                 (8, 52),
                 {"+": "SINE", "-": GROUND},
-                "VSIN",
+                "2 V, 3 kHz",
                 fields={"Sim.Params": "dc=0 ampl=2 f=3k"},
             ),
             P(
@@ -487,7 +491,6 @@ EXAMPLES = [
         grounds=["V1.-", "R2.2", "Q1.E", "U1.GND", "TH1.2", (62, 26), "SW1.2"],
         labels=[("RAIL", (10, 10)), ("DATA", (70, 20)), ("LM35", (46, 30))],
         notes_at=(8, 39),
-        date="2026-12-24",
     ),
     Example(
         "arduino_nightlight",
@@ -542,7 +545,6 @@ EXAMPLES = [
         grounds=["U1.6", "R2.2", "SW1.2", "D1.K"],
         labels=[("5V", (50, 12)), ("BUTTON", (28, 22)), ("SENSOR", (58, 18)), ("LIGHT", (35, 29))],
         notes_at=(8, 52),
-        date="2026-12-24",
     ),
 ]
 
@@ -704,6 +706,7 @@ def build(example: Example, folder: Path) -> None:
                 for user_field in instance.user_fields:
                     if user_field.name == name:
                         user_field.text.value = text
+                        user_field.visible = False  # the Value says it for people
             changed.append(instance)
         schematic.update_items(changed)
 
@@ -719,6 +722,9 @@ def build(example: Example, folder: Path) -> None:
         snapshot = link.read(schematic)
         _check(example, snapshot, expected, {text for text, _ in labels} | {GROUND})
         model.build(snapshot.parts)  # raises with what to fix
+        sheet_text.fix(schematic)
+        for what in sheet_text.problems(schematic):
+            print(f"{example.name}: {what}", file=sys.stderr)
         schematic.save()
     print(f"{sheet.relative_to(ROOT)}: {len(example.parts)} parts, nets checked, circuit builds")
 

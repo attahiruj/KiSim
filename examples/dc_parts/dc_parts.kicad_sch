@@ -6,8 +6,8 @@
 	(paper "A4")
 	(title_block
 		(title "Clickable parts at DC")
-		(date "2026-12-22")
-		(rev "1")
+		(date "2026-12-24")
+		(rev "2")
 		(company "KiSim examples")
 	)
 	(lib_symbols
@@ -4740,9 +4740,9 @@
 		(dnp no)
 		(uuid "25ae75a7-28b8-4408-b096-dd24715f426a")
 		(property "Reference" "F1"
-			(at 63.5 37.338 90)
+			(at 63.5 34.417 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -4750,9 +4750,9 @@
 			)
 		)
 		(property "Value" "250mA"
-			(at 63.5 41.275 90)
+			(at 63.5 36.957 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -4907,23 +4907,25 @@
 		(dnp no)
 		(uuid "293f4cc5-1f9f-49df-bb2e-6dd0e9ac09ad")
 		(property "Reference" "R5"
-			(at 266.7 63.5 0)
+			(at 266.192 63.5 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "2.2k"
-			(at 267.462 66.294 0)
+			(at 266.192 66.04 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -5074,23 +5076,25 @@
 		(dnp no)
 		(uuid "2fde5c2a-3db0-43bf-b13d-8b9178efad56")
 		(property "Reference" "RV1"
-			(at 107.315 62.23 90)
+			(at 109.728 60.96 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Value" "10k"
-			(at 109.22 62.23 90)
+			(at 109.728 63.5 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
@@ -6900,23 +6904,25 @@
 		(dnp no)
 		(uuid "cf73fd40-b4b5-4540-9870-ad88e9cdd9f0")
 		(property "Reference" "TP2"
-			(at 256.54 40.132 0)
+			(at 258.318 43.688 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "2V2"
-			(at 256.54 41.91 0)
+			(at 258.318 46.228 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -6998,9 +7004,9 @@
 		(dnp no)
 		(uuid "d49a66d1-8e21-4db2-92c5-243510cfb8a7")
 		(property "Reference" "SW4"
-			(at 200.406 50.546 90)
+			(at 202.184 50.8 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -7009,13 +7015,14 @@
 			)
 		)
 		(property "Value" "Buzz"
-			(at 202.946 53.594 90)
+			(at 202.184 53.34 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -7177,25 +7184,25 @@
 		(dnp no)
 		(uuid "eeee06cb-ba27-4738-8702-9ddb663c2d50")
 		(property "Reference" "I1"
-			(at 244.602 66.294 0)
+			(at 252.476 63.5 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify left)
+				(justify right)
 			)
 		)
 		(property "Value" "1mA"
-			(at 244.602 63.754 0)
+			(at 252.476 66.04 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify left)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
@@ -7615,9 +7622,9 @@
 		(dnp no)
 		(uuid "feda7960-61d9-4052-8e71-baabd0e285a9")
 		(property "Reference" "C1"
-			(at 76.835 52.07 0)
+			(at 79.502 52.451 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -7626,9 +7633,9 @@
 			)
 		)
 		(property "Value" "100u"
-			(at 76.835 57.15 0)
+			(at 79.502 54.991 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)

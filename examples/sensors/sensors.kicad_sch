@@ -7,7 +7,7 @@
 	(title_block
 		(title "Sensors: light, temperature and humidity")
 		(date "2026-12-24")
-		(rev "1")
+		(rev "2")
 		(company "KiSim examples")
 	)
 	(lib_symbols
@@ -3291,9 +3291,9 @@
 		(dnp no)
 		(uuid "1255ff5b-7e78-442e-adf5-f2166da94e06")
 		(property "Reference" "SW1"
-			(at 172.72 63.5 0)
+			(at 174.244 60.96 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -3302,13 +3302,14 @@
 			)
 		)
 		(property "Value" "Ask"
-			(at 168.656 62.23 0)
+			(at 174.244 63.5 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3349,12 +3350,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Mode" "toggle"
 			(at 170.18 62.23 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "5c291379-40df-4b91-b2d3-b8a0e5991547")
@@ -3372,7 +3383,6 @@
 		)
 	)
 	(symbol
-		(lib_name "R_1")
 		(lib_id "R_1")
 		(at 45.72 44.45 0)
 		(unit 1)
@@ -3384,23 +3394,25 @@
 		(dnp no)
 		(uuid "1d60db31-8a03-402e-80a3-2fff31bf2412")
 		(property "Reference" "R1"
-			(at 47.752 44.45 90)
+			(at 47.752 43.18 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "47k"
-			(at 45.72 44.45 90)
+			(at 47.752 45.72 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3441,6 +3453,11 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "3c2782cd-0016-4992-bb6e-8d2763601019")
@@ -3458,7 +3475,6 @@
 		)
 	)
 	(symbol
-		(lib_name "R_2")
 		(lib_id "R_2")
 		(at 170.18 36.83 0)
 		(unit 1)
@@ -3470,23 +3486,25 @@
 		(dnp no)
 		(uuid "224b0679-4315-4cec-9bee-1d1a06ed374b")
 		(property "Reference" "R5"
-			(at 172.212 36.83 90)
+			(at 172.212 35.56 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "4k7"
-			(at 170.18 36.83 90)
+			(at 172.212 38.1 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3527,6 +3545,11 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "0661df9f-4db4-43a9-a622-35e3ee8061d7")
@@ -3614,12 +3637,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Part" "LM35"
 			(at 91.44 40.64 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "442a7c09-5a47-443e-979f-1946ca6f2d31")
@@ -3805,23 +3838,25 @@
 		(dnp no)
 		(uuid "58848c73-9e59-44ec-ae79-0ffad7b0ceca")
 		(property "Reference" "TP1"
-			(at 151.638 41.91 0)
+			(at 149.86 39.37 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "NTC"
-			(at 149.86 41.91 0)
+			(at 149.86 41.91 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3862,12 +3897,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Probe" "v"
 			(at 144.78 41.91 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "b441bd90-347a-41ce-a8d9-06e4787f911e")
@@ -3893,23 +3938,25 @@
 		(dnp no)
 		(uuid "685583ed-43ac-4ad6-8a72-ff51e7608ed0")
 		(property "Reference" "TH1"
-			(at 122.555 49.53 90)
+			(at 129.794 48.5775 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "10k"
-			(at 130.175 49.53 90)
+			(at 129.794 51.1175 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3950,12 +3997,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Beta" "3950"
 			(at 127 49.53 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "0c8671b9-f052-4cf2-a964-f578150055f8")
@@ -3984,23 +4041,25 @@
 		(dnp no)
 		(uuid "74c4086e-f188-4204-8471-2d785470bbf9")
 		(property "Reference" "D1"
-			(at 60.96 41.91 0)
+			(at 66.802 42.291 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Value" "LED white"
-			(at 66.04 41.91 0)
+			(at 66.802 44.831 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
@@ -4052,24 +4111,44 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Vf" "3.0"
 			(at 63.5 41.91 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Color" "white"
 			(at 63.5 41.91 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Version" "1"
 			(at 63.5 41.91 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "15d7bb30-d8c5-4f19-a478-76f77f92f91e")
@@ -4182,12 +4261,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Beta" "100"
 			(at 60.96 55.88 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "63a5f00c-5ffc-44b8-a814-e97ca7aea14a")
@@ -4296,23 +4385,25 @@
 		(dnp no)
 		(uuid "a3404add-aa08-4cae-971b-2b5abeb8d099")
 		(property "Reference" "R4"
-			(at 129.032 34.29 90)
+			(at 129.032 33.02 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "10k"
-			(at 127 34.29 90)
+			(at 129.032 35.56 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -4353,6 +4444,11 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "1717727b-a11c-4e99-8b79-2d8cb8e297e7")
@@ -4479,9 +4575,9 @@
 		(dnp no)
 		(uuid "b25e90ed-8c59-4a0f-a674-edb2da0f4528")
 		(property "Reference" "R2"
-			(at 46.99 63.5 0)
+			(at 47.752 63.5 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -4490,14 +4586,14 @@
 			)
 		)
 		(property "Value" "GL5528"
-			(at 46.99 64.77 0)
+			(at 47.752 66.04 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify left top)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -4539,12 +4635,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Part" "GL5528"
 			(at 45.72 64.77 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "aaaaeb07-6a52-449d-ab3d-eccd7aabc546")
@@ -4562,7 +4668,6 @@
 		)
 	)
 	(symbol
-		(lib_name "R_3")
 		(lib_id "R_3")
 		(at 63.5 31.75 0)
 		(unit 1)
@@ -4574,23 +4679,25 @@
 		(dnp no)
 		(uuid "b306a2bd-3a75-4f69-a0d6-737fde20768a")
 		(property "Reference" "R3"
-			(at 65.532 31.75 90)
+			(at 65.532 30.48 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "330"
-			(at 63.5 31.75 90)
+			(at 65.532 33.02 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -4631,6 +4738,11 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "240ce67b-6174-474b-94ec-44634058867f")
@@ -4813,9 +4925,9 @@
 		(dnp no)
 		(uuid "edd11923-04d8-4439-bb2d-5e54f277982b")
 		(property "Reference" "V1"
-			(at 22.86 38.1 0)
+			(at 23.876 39.37 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -4824,9 +4936,9 @@
 			)
 		)
 		(property "Value" "5V"
-			(at 22.86 40.64 0)
+			(at 23.876 41.91 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -4906,12 +5018,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.V" "5"
 			(at 20.32 40.64 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "46367027-6de8-4ad2-9cc9-d3356a261e1c")
@@ -5074,12 +5196,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Part" "DHT11"
 			(at 157.48 50.8 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "3"
 			(uuid "66914ce4-c31e-4be9-9359-c3cb65960b57")

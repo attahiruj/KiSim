@@ -6,8 +6,8 @@
 	(paper "A4")
 	(title_block
 		(title "A push button and an LED")
-		(date "2026-12-22")
-		(rev "1")
+		(date "2026-12-24")
+		(rev "2")
 		(company "KiSim examples")
 	)
 	(lib_symbols
@@ -856,6 +856,17 @@
 			(embedded_fonts no)
 		)
 	)
+	(text "KiSim example: the first steps, with a push button and an LED\n\nV1 drives the LED D1 with 5 V, through the resistor R1 and the push button SW1.\n\n1. Press Start / Stop in the toolbar. KiSim's window appears.\n2. Click SW1: it closes, and D1 lights. Click it again, and D1 goes out.\n3. Click a wire or a part to read its voltage and current in KiSim's window.\n4. Click V1's - and + buttons to change its voltage; double-click the value to type one.\n5. Click the red square in KiSim's window to stop. The sheet goes back to how it was.\n\nThen change R1 to 1k and start again: D1 glows dimmer."
+		(exclude_from_sim no)
+		(at 16.51 182.88 0)
+		(effects
+			(font
+				(size 1.524 1.524)
+			)
+			(justify left)
+		)
+		(uuid "a3e63049-51a0-4ed9-8aec-0d50fbfe46a6")
+	)
 	(wire
 		(pts
 			(xy 132.08 50.8) (xy 139.7 50.8)
@@ -936,17 +947,6 @@
 		)
 		(uuid "e80ece0e-8b4f-4ff6-b57a-2cde9102b2be")
 	)
-	(text "KiSim example: the first steps, with a push button and an LED\n\nV1 drives the LED D1 with 5 V, through the resistor R1 and the push button SW1.\n\n1. Press Start / Stop in the toolbar. KiSim's window appears.\n2. Click SW1: it closes, and D1 lights. Click it again, and D1 goes out.\n3. Click a wire or a part to read its voltage and current in KiSim's window.\n4. Click V1's - and + buttons to change its voltage; double-click the value to type one.\n5. Click the red square in KiSim's window to stop. The sheet goes back to how it was.\n\nThen change R1 to 1k and start again: D1 glows dimmer."
-		(exclude_from_sim no)
-		(at 16.51 182.88 0)
-		(effects
-			(font
-				(size 1.524 1.524)
-			)
-			(justify left)
-		)
-		(uuid "a3e63049-51a0-4ed9-8aec-0d50fbfe46a6")
-	)
 	(symbol
 		(lib_id "power:GND")
 		(at 50.8 101.6 0)
@@ -1016,7 +1016,7 @@
 			(uuid "b87c0131-abee-4f54-8b65-15eac8100b92")
 		)
 		(instances
-			(project "example"
+			(project "led_button"
 				(path "/a8060b10-64dc-4635-85f7-d78d9065961c"
 					(reference "#PWR01")
 					(unit 1)
@@ -1036,9 +1036,9 @@
 		(dnp no)
 		(uuid "6dc7856f-3d17-4e06-a8d5-7b08383c831b")
 		(property "Reference" "V1"
-			(at 53.34 73.66 0)
+			(at 54.356 74.93 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1047,9 +1047,9 @@
 			)
 		)
 		(property "Value" "5 V"
-			(at 53.34 76.2 0)
+			(at 54.356 77.47 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1164,7 +1164,7 @@
 			(uuid "70bcebc3-9185-4bba-b419-4e4889f06a8a")
 		)
 		(instances
-			(project "example"
+			(project "led_button"
 				(path "/a8060b10-64dc-4635-85f7-d78d9065961c"
 					(reference "V1")
 					(unit 1)
@@ -1184,20 +1184,19 @@
 		(dnp no)
 		(uuid "c8cf23fb-12f0-4b09-95e8-57324c1986cc")
 		(property "Reference" "SW1"
-			(at 128.27 48.26 0)
+			(at 127 43.561 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify left)
 			)
 		)
-		(property "Value" "SW_Push"
-			(at 127 52.324 0)
+		(property "Value" "Push"
+			(at 127 46.101 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1266,7 +1265,7 @@
 			(uuid "b30009e3-5585-4f28-88cf-bfeb67f518ff")
 		)
 		(instances
-			(project "example"
+			(project "led_button"
 				(path "/a8060b10-64dc-4635-85f7-d78d9065961c"
 					(reference "SW1")
 					(unit 1)
@@ -1286,9 +1285,9 @@
 		(dnp no)
 		(uuid "cf7b5533-24fc-444b-9670-a0a4fd245989")
 		(property "Reference" "D1"
-			(at 101.6 54.61 0)
+			(at 103.251 44.323 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1296,9 +1295,9 @@
 			)
 		)
 		(property "Value" "LED"
-			(at 101.6 46.99 0)
+			(at 103.251 46.863 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1389,7 +1388,7 @@
 			(uuid "25709f05-04c5-4b1e-aa95-fff824ebc2cd")
 		)
 		(instances
-			(project "example"
+			(project "led_button"
 				(path "/a8060b10-64dc-4635-85f7-d78d9065961c"
 					(reference "D1")
 					(unit 1)
@@ -1409,9 +1408,9 @@
 		(dnp no)
 		(uuid "f9d65332-81ed-4c74-a39c-b1da40461fe6")
 		(property "Reference" "R1"
-			(at 76.2 48.768 90)
+			(at 76.2 45.593 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1419,9 +1418,9 @@
 			)
 		)
 		(property "Value" "330"
-			(at 76.2 50.8 90)
+			(at 76.2 48.133 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -1479,7 +1478,7 @@
 			(uuid "f38d7982-1c41-4233-be7b-52d062f87d83")
 		)
 		(instances
-			(project "example"
+			(project "led_button"
 				(path "/a8060b10-64dc-4635-85f7-d78d9065961c"
 					(reference "R1")
 					(unit 1)

@@ -7,7 +7,7 @@
 	(title_block
 		(title "Arduino Uno: a night light with a serial port")
 		(date "2026-12-24")
-		(rev "1")
+		(rev "2")
 		(company "KiSim examples")
 	)
 	(lib_symbols
@@ -2463,7 +2463,6 @@
 		)
 	)
 	(symbol
-		(lib_name "TestPoint_1")
 		(lib_id "TestPoint_1")
 		(at 86.36 68.58 0)
 		(unit 1)
@@ -2475,23 +2474,25 @@
 		(dnp no)
 		(uuid "263868a0-bd80-4c06-9539-505ba0d368f5")
 		(property "Reference" "TP1"
-			(at 86.36 61.722 0)
+			(at 88.138 65.278 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "LIGHT"
-			(at 86.36 63.5 0)
+			(at 88.138 67.818 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -2532,12 +2533,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Probe" "v"
 			(at 86.36 68.58 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "3845ba45-89c6-4163-bd37-0def860ac76b")
@@ -2563,23 +2574,25 @@
 		(dnp no)
 		(uuid "35215497-d82f-4851-9029-5543450d0914")
 		(property "Reference" "D1"
-			(at 73.66 90.17 0)
+			(at 79.502 90.551 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Value" "LED white"
-			(at 78.74 90.17 0)
+			(at 79.502 93.091 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
@@ -2631,24 +2644,44 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Vf" "3.0"
 			(at 76.2 90.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Color" "white"
 			(at 76.2 90.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Version" "1"
 			(at 76.2 90.17 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "4c2041db-ad2f-4325-a33e-ff2985821a0d")
@@ -2677,9 +2710,9 @@
 		(dnp no)
 		(uuid "5062fb26-b80c-48e7-8cdc-85e2cab8c5c5")
 		(property "Reference" "R2"
-			(at 158.75 57.15 0)
+			(at 159.512 57.15 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -2688,14 +2721,14 @@
 			)
 		)
 		(property "Value" "GL5528"
-			(at 158.75 58.42 0)
+			(at 159.512 59.69 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify left top)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -2737,12 +2770,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Part" "GL5528"
 			(at 157.48 58.42 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "56ddc606-a60c-42b4-b900-99c32cc10a80")
@@ -2837,7 +2880,6 @@
 		)
 	)
 	(symbol
-		(lib_name "R_1")
 		(lib_id "R_1")
 		(at 157.48 36.83 0)
 		(unit 1)
@@ -2849,23 +2891,25 @@
 		(dnp no)
 		(uuid "64278695-5c1a-49a9-b2d2-0a63e9b4667a")
 		(property "Reference" "R1"
-			(at 159.512 36.83 90)
+			(at 159.512 35.56 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "10k"
-			(at 157.48 36.83 90)
+			(at 159.512 38.1 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -2906,6 +2950,11 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "2b260fa2-48f8-4efc-8269-3b50b3e00e77")
@@ -3011,23 +3060,25 @@
 		(dnp no)
 		(uuid "ae8489f3-b72b-4a71-a9b6-4b11f56ef734")
 		(property "Reference" "R3"
-			(at 78.232 80.01 90)
+			(at 78.232 78.74 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "330"
-			(at 76.2 80.01 90)
+			(at 78.232 81.28 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3068,6 +3119,11 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "ecb6d080-9855-4398-8e93-2437061fc582")
@@ -3194,23 +3250,25 @@
 		(dnp no)
 		(uuid "b9dbf2d1-bb29-48b9-aee8-7192569ab1aa")
 		(property "Reference" "TP2"
-			(at 144.78 33.782 0)
+			(at 146.558 37.338 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "SENSOR"
-			(at 144.78 35.56 0)
+			(at 146.558 39.878 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3251,12 +3309,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Probe" "v"
 			(at 144.78 40.64 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "1"
 			(uuid "4f68fa48-012a-4b21-a624-f05516d44c93")
@@ -3342,18 +3410,33 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Part" "Arduino Uno"
 			(at 111.76 66.04 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Firmware" "nightlight/nightlight.ino.hex"
 			(at 111.76 66.04 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "25"
 			(uuid "00ff29fb-aedd-465a-ad36-0cc0484de532")
@@ -3549,9 +3632,9 @@
 		(dnp no)
 		(uuid "efa8f068-5058-4b0b-88af-03af7f960fda")
 		(property "Reference" "SW1"
-			(at 58.42 63.5 0)
+			(at 59.944 60.96 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -3560,13 +3643,14 @@
 			)
 		)
 		(property "Value" "Light"
-			(at 54.356 62.23 0)
+			(at 59.944 63.5 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -3607,12 +3691,22 @@
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(property "KiSim.Mode" "toggle"
 			(at 55.88 62.23 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
 		)
 		(pin "2"
 			(uuid "1f3b57a7-a564-41ea-a0bb-b75d6ff2cb18")

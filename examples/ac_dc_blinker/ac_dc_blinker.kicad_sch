@@ -6,8 +6,8 @@
 	(paper "A4")
 	(title_block
 		(title "AC to DC, with a blinking LED pair")
-		(date "2026-12-22")
-		(rev "1")
+		(date "2026-12-24")
+		(rev "2")
 		(company "KiSim examples")
 	)
 	(lib_symbols
@@ -6078,9 +6078,9 @@
 		(dnp no)
 		(uuid "44c1f327-fc95-49c6-a7fd-108b16fdcc6f")
 		(property "Reference" "F1"
-			(at 52.07 41.148 90)
+			(at 52.07 38.227 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6088,9 +6088,9 @@
 			)
 		)
 		(property "Value" "500mA"
-			(at 52.07 45.085 90)
+			(at 52.07 40.767 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6384,9 +6384,9 @@
 		(dnp no)
 		(uuid "644e69bd-f686-4a12-b147-9ab7f33f5985")
 		(property "Reference" "V1"
-			(at 33.02 57.15 0)
+			(at 34.036 58.42 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6394,10 +6394,10 @@
 				(justify left)
 			)
 		)
-		(property "Value" "VSIN"
-			(at 33.02 59.69 0)
+		(property "Value" "12 V, 50 Hz"
+			(at 34.036 60.96 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6451,6 +6451,7 @@
 		)
 		(property "Sim.Params" "dc=0 ampl=12 f=50"
 			(at 33.02 62.23 0)
+			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -6554,9 +6555,9 @@
 		(dnp no)
 		(uuid "65d81ecf-476d-4e51-8d54-58df297b3430")
 		(property "Reference" "R1"
-			(at 119.38 41.148 90)
+			(at 119.38 37.973 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6564,9 +6565,9 @@
 			)
 		)
 		(property "Value" "100"
-			(at 119.38 45.72 90)
+			(at 119.38 40.513 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6617,11 +6618,11 @@
 				)
 			)
 		)
-		(pin "1"
-			(uuid "9f76c3a7-6fb5-467f-bf6c-81d0b23d099a")
-		)
 		(pin "2"
 			(uuid "2800cbbb-a889-4fcb-beaa-8bb5ac468545")
+		)
+		(pin "1"
+			(uuid "9f76c3a7-6fb5-467f-bf6c-81d0b23d099a")
 		)
 		(instances
 			(project "ac_dc_blinker"
@@ -6644,23 +6645,25 @@
 		(dnp no)
 		(uuid "743bd02f-9af3-4f63-95fc-2371804122b7")
 		(property "Reference" "TP1"
-			(at 102.87 31.242 0)
+			(at 104.648 34.798 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "DCP"
-			(at 102.87 33.02 0)
+			(at 104.648 37.338 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -6742,23 +6745,25 @@
 		(dnp no)
 		(uuid "82fe215d-f279-4447-9236-c80b8d134a80")
 		(property "Reference" "TP2"
-			(at 137.16 31.242 0)
+			(at 138.938 34.798 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Value" "VREG"
-			(at 137.16 33.02 0)
+			(at 138.938 37.338 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
@@ -6921,8 +6926,7 @@
 		)
 	)
 	(symbol
-		(lib_name "R_2")
-		(lib_id "Device:R")
+		(lib_id "R_2")
 		(at 152.4 52.07 0)
 		(unit 1)
 		(body_style 1)
@@ -6933,9 +6937,9 @@
 		(dnp no)
 		(uuid "8e43e804-5024-4fc6-8795-dcf39c2a1910")
 		(property "Reference" "R2"
-			(at 153.924 50.8 0)
+			(at 154.432 50.8 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6944,9 +6948,9 @@
 			)
 		)
 		(property "Value" "68k"
-			(at 153.924 53.34 0)
+			(at 154.432 53.34 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -7472,9 +7476,9 @@
 		(dnp no)
 		(uuid "bf41fd04-cfbb-4d4e-a7e6-2e91bba23d22")
 		(property "Reference" "C1"
-			(at 111.125 52.07 0)
+			(at 113.792 52.451 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -7483,9 +7487,9 @@
 			)
 		)
 		(property "Value" "470u"
-			(at 111.125 57.15 0)
+			(at 113.792 54.991 0)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -8016,23 +8020,25 @@
 		(dnp no)
 		(uuid "f16c6710-b9c3-4d8b-8c53-dfb7fcbf2979")
 		(property "Reference" "D7"
-			(at 209.296 59.182 90)
+			(at 209.042 61.341 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Value" "LED green"
-			(at 212.852 61.722 90)
+			(at 209.042 63.881 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
