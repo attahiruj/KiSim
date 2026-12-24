@@ -54,10 +54,43 @@ def test_auto_runs_free_and_normal_waits_without_a_trigger():
 def test_single_stops_after_one_trigger_and_stop_holds():
     screen = display.Display({"A": "IN"})
     s = settings(trigger_mode="single")
-    first = screen.update(record(), s)
+    assert screen.update(record(), s) is None and s.running  # nothing before it was asked for
+    first = screen.update(record(seconds=0.04, steps=40_000), s)
     assert first.status == display.TRIGGERED and s.running is False
-    again = screen.update(record(seconds=0.04, steps=40_000), s)
+    assert first.trigger == pytest.approx(0.02, abs=1e-6)  # the first since, not the latest
+    again = screen.update(record(seconds=0.06, steps=60_000), s)
     assert again is first and again.status == display.STOPPED
+
+
+def burst(seconds, at=0.1, step=1e-5):
+    """Five 0.1 ms pulses from `at`, 0.2 ms apart, in an otherwise quiet recording."""
+    times = array("d", (i * step for i in range(round(seconds / step) + 1)))
+    pulses = [(at + n * 2e-4, at + n * 2e-4 + 1e-4) for n in range(5)]
+    high = array("d", (5.0 * any(a <= t < b for a, b in pulses) for t in times))
+    return Record(times, {"IN": high})
+
+
+@pytest.mark.parametrize("mode", ["single", "normal"])
+def test_a_burst_between_two_updates_is_not_missed(mode):
+    """At 0.1 ms a division the screen is 1 ms, and updates come 100 ms of simulation apart."""
+    screen = display.Display({"A": "IN"})
+    s = settings(time_per_div=1e-4, trigger_level=2.5, trigger_mode=mode)
+    assert screen.update(burst(0.05), s) is None
+    later = burst(0.15)
+    assert screen.since(s, later.end) < 0.05  # it asks for all it has not seen
+    frame = screen.update(later, s)
+    assert frame.status == display.TRIGGERED
+    first, latest = 0.1, 0.1 + 4 * 2e-4
+    assert frame.trigger == pytest.approx(first if mode == "single" else latest, abs=1e-5)
+
+
+def test_a_single_shot_waits_on_through_a_restart():
+    screen = display.Display({"A": "IN"})
+    s = settings(time_per_div=1e-4, trigger_level=2.5, trigger_mode="single")
+    screen.update(burst(0.09), s)
+    screen.update(burst(0.02, at=0.03), s)  # time starts again from 0
+    assert s.running
+    assert screen.update(burst(0.05, at=0.03), s).trigger == pytest.approx(0.03, abs=1e-5)
 
 
 def test_slow_time_bases_roll_in_auto():
@@ -170,8 +203,8 @@ def test_hold_keeps_a_longer_recording_to_pan_back_through():
 def test_kept_and_fetched_history_cover_the_delay():
     screen = display.Display({"A": "IN"})
     s = settings(time_per_div=1e-3)
-    assert screen.history(s) == pytest.approx(0.03)
+    assert screen.since(s, 1.0) == pytest.approx(1 - 0.03)
     assert screen.kept(s) == pytest.approx(0.1)
     s.delay = -0.05
-    assert screen.history(s) == pytest.approx(0.08)
+    assert screen.since(s, 1.0) == pytest.approx(1 - 0.08)
     assert screen.most_delay(s) == pytest.approx(0.09)

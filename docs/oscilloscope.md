@@ -27,7 +27,8 @@ rests on it, and **?** (or F1) lists every mouse gesture and key. It has:
 - **Horizontal**: time base from 100 ns to 1 s per division, and the offset from the trigger.
 - **Trigger** on any channel, rising or falling, at a level; **50%** puts the level halfway up
   the signal. Auto mode runs free when nothing triggers, and rolls from 50 ms/div up. Normal
-  waits for a trigger. Single captures one screen and stops. **Run / Stop** holds the screen.
+  waits for a trigger. Single captures one screen, at the first trigger
+  after you press it, and stops. **Run / Stop** holds the screen.
   Position says where the trigger sits across the screen.
 - **Autoset**: fits each shown channel into its own band of the screen and the time base to about
   three periods of the first repeating signal, triggers on it, and sets the offset back to 0.

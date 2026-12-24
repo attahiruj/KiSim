@@ -66,6 +66,12 @@ def test_finds_the_latest_crossing_in_its_direction(rising):
     assert t == pytest.approx(expected, abs=2e-6)
 
 
+def test_finds_the_first_crossing_when_asked():
+    times, values = sine(frequency=1000.0)
+    t = analysis.find_trigger(times, values, 0.5, True, 0.0021, 0.0095, first=True)
+    assert t == pytest.approx((3 + 1 / 12) * 1e-3, abs=2e-6)
+
+
 def test_no_trigger_outside_the_signal_or_the_range():
     times, values = sine()
     assert analysis.find_trigger(times, values, 2.0, True, 0.0, 0.01) is None

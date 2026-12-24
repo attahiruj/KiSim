@@ -298,7 +298,7 @@ class ScopeWindow:
         self._last_draw = now
         self._drawn_at = clock
         span = self.settings.time_per_div * DIVISIONS_X
-        record = self._record(max(clock - self.display.history(self.settings), 0.0))
+        record = self._record(self.display.since(self.settings, clock))
         was_running = self.settings.running
         frame = self.display.update(record, self.settings)
         if was_running and not self.settings.running:

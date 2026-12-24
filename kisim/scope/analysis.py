@@ -32,14 +32,16 @@ def find_trigger(
     rising: bool,
     earliest: float,
     latest: float,
+    first: bool = False,
 ) -> float | None:
     """The time of the latest crossing of `level` in the given direction that lies between
-    `earliest` and `latest`, interpolated between samples, or None."""
+    `earliest` and `latest`, or with `first` the first one, interpolated between samples, or
+    None."""
     if len(times) < 2 or latest < earliest:
         return None
-    last = min(bisect_right(times, latest), len(times) - 1)
-    first = max(bisect_left(times, earliest), 1)
-    for i in range(last, first - 1, -1):
+    low = max(bisect_left(times, earliest), 1)
+    high = min(bisect_right(times, latest), len(times) - 1)
+    for i in range(low, high + 1) if first else range(high, low - 1, -1):
         before, after = values[i - 1], values[i]
         crossed = before < level <= after if rising else before > level >= after
         if crossed:

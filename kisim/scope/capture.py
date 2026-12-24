@@ -2,7 +2,9 @@
 
 ngspice's thread appends; the scope's window reads copies. Only the most recent `keep` seconds
 are kept, and samples closer together than `keep` / RESOLUTION are skipped, so memory stays
-bounded however long the run and whatever the time base.
+bounded however long the run and whatever the time base. The latest LEAST samples are kept
+however old they are, so that a window that looks many times slower than the screen is long
+still sees all that happened since its last look.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from array import array
 from dataclasses import dataclass
 
 RESOLUTION = 100_000  # samples kept at most per `keep` seconds
+LEAST = 50_000  # samples kept at least: several looks' worth at ngspice's fastest
 
 
 @dataclass(frozen=True)
@@ -31,10 +34,11 @@ class Record:
 
 
 class Capture:
-    def __init__(self, nets: list[str], keep: float = 0.1):
+    def __init__(self, nets: list[str], keep: float = 0.1, least: int = LEAST):
         self.nets = list(nets)
         self._lock = threading.Lock()
         self._keep = keep
+        self._least = least
         self._times = array("d")
         self._values = [array("d") for _ in self.nets]
         self._first = 0  # index of the oldest sample still kept
@@ -59,7 +63,7 @@ class Capture:
                 column.append(value)
             oldest = time - self._keep
             first = self._first
-            while first < len(times) - 1 and times[first] < oldest:
+            while first < len(times) - max(self._least, 1) and times[first] < oldest:
                 first += 1
             self._first = first
             if first > 4096 and first > len(times) // 2:

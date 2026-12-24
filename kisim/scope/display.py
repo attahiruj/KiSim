@@ -3,8 +3,9 @@
 Each update picks the stretch of time the screen covers: around the latest trigger, or the most
 recent stretch when nothing triggers in auto mode, or when the time base is slow enough to roll.
 settings.delay pans it from there, earlier or later. In normal mode, and in single mode until
-it triggers, the last frame stays while waiting. Then each trace is coupled, inverted and
-combined into the math trace as the settings ask.
+it triggers, the last frame stays while waiting. Those two miss nothing between updates, however
+short the screen. A single shot takes the first trigger after it was asked for. Then each trace
+is coupled, inverted and combined into the math trace as the settings ask.
 
 The recording behind the last frame is kept, so rewindow() can zoom and pan straight away, from
 what is already there, and a held screen can be explored: hold() gives it a longer recording.
@@ -52,6 +53,8 @@ class Display:
         }
         self.frame: Frame | None = None
         self._record: Record | None = None  # what the frame was cut from
+        # In normal and single mode, triggers up to here have been looked for already
+        self._searched: float | None = None
         self._anchor = 0.0  # the trigger's time, or the right edge's when it did not trigger
 
     @property
@@ -64,10 +67,14 @@ class Display:
             return settings.trigger_source
         return next(iter(self.channels), None)
 
-    def history(self, settings: Settings) -> float:
-        """Seconds of recording each update needs: enough to find a trigger and show around it,
-        panned as far as the screen is."""
-        return FETCH_SCREENS * settings.time_per_div * DIVISIONS_X + abs(settings.delay)
+    def since(self, settings: Settings, now: float) -> float:
+        """The simulated time from which an update at `now` needs the recording: enough to find a
+        trigger and show around it, panned as far as the screen is."""
+        span = settings.time_per_div * DIVISIONS_X
+        start = now - FETCH_SCREENS * span
+        if self._searched is not None:
+            start = min(start, self._searched - span)
+        return max(start - abs(settings.delay), 0.0)
 
     def kept(self, settings: Settings) -> float:
         """Seconds of recording to keep, so that a held screen can pan back through them."""
@@ -81,6 +88,7 @@ class Display:
         """The frame to show now. May set settings.running to False, when a single shot has
         triggered."""
         if not settings.running:
+            self._searched = None
             return self._held(settings, STOPPED)
         if len(record.times) < 2:
             return self._held(settings, WAITING)
@@ -90,6 +98,7 @@ class Display:
         after = span - before
         trigger = None
         if settings.trigger_mode == "auto" and settings.time_per_div >= ROLL_FROM:
+            self._searched = None
             anchor, status = record.end, ROLL
         else:
             trigger = self._trigger(record, settings, before, after, span)
@@ -101,6 +110,7 @@ class Display:
                 return self._held(settings, WAITING)
         if trigger is not None and settings.trigger_mode == "single":
             settings.running = False
+            self._searched = None
 
         self._record, self._anchor = record, anchor
         # Nothing is recorded after the latest sample, so an untriggered screen cannot pan later
@@ -178,11 +188,24 @@ class Display:
         # The screen, panned by the delay, must lie within the recording. Look back no further
         # than two screens beyond that: older triggers are not worth showing.
         delay = settings.delay
+        single = settings.trigger_mode == "single"
         latest = min(record.end - after - delay, record.end)
-        earliest = max(record.start + before - delay, latest - 2 * span)
+        earliest = latest - 2 * span
+        if settings.trigger_mode == "auto":
+            self._searched = None
+        else:
+            if self._searched is None and single:
+                self._searched = record.end  # asked for just now: nothing earlier will do
+            elif self._searched is not None and self._searched > record.end:
+                self._searched = record.start  # the simulation started again
+            if self._searched is not None:
+                earliest = self._searched if single else min(earliest, self._searched)
+            self._searched = max(latest, self._searched or 0.0)
+        if not single:  # which shows its one trigger even if the screen starts before the run
+            earliest = max(earliest, record.start + before - delay)
         return analysis.find_trigger(
             record.times, recorded, settings.trigger_level, settings.trigger_rising,
-            earliest, latest,
+            earliest, latest, first=single,
         )  # fmt: skip
 
     def _held(self, settings: Settings, status: str) -> Frame | None:

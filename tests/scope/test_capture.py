@@ -6,7 +6,7 @@ from kisim.scope.capture import RESOLUTION, Capture
 
 
 def test_keeps_only_the_recent_past():
-    capture = Capture(["A", "B"], keep=1.0)
+    capture = Capture(["A", "B"], keep=1.0, least=0)
     for i in range(20_000):
         t = i * 1e-3
         capture.append(t, [t, -t])
@@ -14,6 +14,13 @@ def test_keeps_only_the_recent_past():
     assert record.end == 19.999
     assert 18.99 <= record.start <= 19.0
     assert list(record.values["B"]) == [-t for t in record.times]
+
+
+def test_keeps_the_latest_samples_however_old():
+    capture = Capture(["A"], keep=1e-3, least=100)
+    for i in range(20_000):
+        capture.append(i * 1e-3, [0.0])
+    assert len(capture.record().times) == 100
 
 
 def test_skips_samples_closer_than_the_resolution():
