@@ -21,6 +21,7 @@ from kipy.proto.common.types import enums_pb2 as enums
 from kipy.proto.schematic import schematic_types_pb2 as sch
 
 from kisim import library
+from kisim.circuit.schematic import Part
 from kisim.kicad import symbols
 
 MM = 1e6
@@ -70,15 +71,26 @@ def reference(instance) -> str:
 
 
 def body(instance) -> Box:
-    """The part's drawing, without its pins."""
+    """The part's drawing without its pins: both the sheet's own and KiSim's during a run."""
     points = []
-    for child in instance.definition.items:
-        if symbols._is(child, "SchematicGraphicShape") and not symbols._is_control(child):
-            shape = symbols._unpack(child, sch.SchematicGraphicShape).shape
-            points += symbols._shape_points(shape)
+    for definition in filter(None, (instance.definition, _drawn(instance))):
+        for child in definition.items:
+            if symbols._is(child, "SchematicGraphicShape") and not symbols._is_control(child):
+                shape = symbols._unpack(child, sch.SchematicGraphicShape).shape
+                points += symbols._shape_points(shape)
     if not points:
         points = symbols._outline(instance.definition.items) or [(0, 0)]
     return _around(_place(instance, points))
+
+
+def _drawn(instance):
+    """The part as KiSim draws it, or None if it leaves the part as it is."""
+    kind = _kind(instance)
+    if kind is None or kind.body_mm <= 0:
+        return None
+    fields = {f.name: f.text.text for f in instance.user_fields if f.text.text}
+    part = Part("", reference(instance), instance.value_field.text.text, fields, [])
+    return symbols.redraw(instance, kind, {}, kind.params(part))
 
 
 def _pins(instance) -> list[list[tuple[float, float]]]:

@@ -2574,7 +2574,7 @@
 		(dnp no)
 		(uuid "35215497-d82f-4851-9029-5543450d0914")
 		(property "Reference" "D1"
-			(at 79.502 90.551 90)
+			(at 80.0735 89.8843 90)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects
@@ -2585,7 +2585,7 @@
 			)
 		)
 		(property "Value" "LED white"
-			(at 79.502 93.091 90)
+			(at 80.0735 92.4243 90)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects

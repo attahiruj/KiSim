@@ -4041,7 +4041,7 @@
 		(dnp no)
 		(uuid "74c4086e-f188-4204-8471-2d785470bbf9")
 		(property "Reference" "D1"
-			(at 66.802 42.291 90)
+			(at 67.3735 41.6243 90)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects
@@ -4052,7 +4052,7 @@
 			)
 		)
 		(property "Value" "LED white"
-			(at 66.802 44.831 90)
+			(at 67.3735 44.1643 90)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects

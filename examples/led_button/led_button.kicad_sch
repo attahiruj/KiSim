@@ -1285,7 +1285,7 @@
 		(dnp no)
 		(uuid "cf7b5533-24fc-444b-9670-a0a4fd245989")
 		(property "Reference" "D1"
-			(at 103.251 44.323 0)
+			(at 102.616 43.7515 0)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects
@@ -1295,7 +1295,7 @@
 			)
 		)
 		(property "Value" "LED"
-			(at 103.251 46.863 0)
+			(at 102.616 46.2915 0)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects

@@ -6168,23 +6168,25 @@
 		(dnp no)
 		(uuid "569eb205-be3d-4eb9-aa59-cc6e1b83eb17")
 		(property "Reference" "D6"
-			(at 169.418 59.436 90)
+			(at 168.9735 60.6743 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Value" "LED red"
-			(at 171.958 62.23 90)
+			(at 168.9735 63.2143 90)
 			(show_name no)
-			(do_not_autoplace no)
+			(do_not_autoplace yes)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
@@ -8020,7 +8022,7 @@
 		(dnp no)
 		(uuid "f16c6710-b9c3-4d8b-8c53-dfb7fcbf2979")
 		(property "Reference" "D7"
-			(at 209.042 61.341 90)
+			(at 209.6135 60.6743 90)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects
@@ -8031,7 +8033,7 @@
 			)
 		)
 		(property "Value" "LED green"
-			(at 209.042 63.881 90)
+			(at 209.6135 63.2143 90)
 			(show_name no)
 			(do_not_autoplace yes)
 			(effects
