@@ -71,6 +71,7 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 | `ac_dc_blinker` | 12 V AC rectified, smoothed and regulated, blinking two LEDs. The fuse may blow by itself at switch-on, from the capacitor's charging surge; click it to replace it. |
 | `scope_bench` | The oscilloscope with four wired inputs: pulse, RC filter, RL kickback and sine |
 | `dc_parts` | Clickable parts at DC: switches, a battery and a current source to adjust, a potentiometer dimming a lamp through a MOSFET, a buzzer, a zener and a fuse to blow |
+| `sensors` | A night light on a photoresistor, an LM35 and a thermistor to warm and cool, and a DHT11 sending its bits to the scope |
 
 ## Limits
 

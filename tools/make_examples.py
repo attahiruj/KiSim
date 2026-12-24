@@ -402,6 +402,93 @@ EXAMPLES = [
         labels=[("RAIL", (51, 10)), ("ZEN", (81, 16.5)), ("ISRC", (96, 15))],
         notes_at=(8, 34),
     ),
+    Example(
+        "sensors",
+        "Sensors: light, temperature and humidity",
+        "KiSim example: sensors. Each has - and + buttons for what it senses; double-click the\n"
+        "value between them to type one.\n"
+        "\n"
+        "Left to right:\n"
+        "- A night light. Click - on the photoresistor R2 to make it darker: at about 20 lx its\n"
+        "  resistance is high enough for Q1 to light D1.\n"
+        "- The LM35, U1, gives 10 mV per degree: 250 mV at 25 \u00b0C, on the scope's input B.\n"
+        "- The thermistor TH1 falls as it warms: TP1 is at 2.5 V at 25 \u00b0C, and lower above.\n"
+        "- The DHT11, U2, answers in bits on its DATA wire, on the scope's input A. A chip asks\n"
+        "  by holding the wire low; here SW1 does. In the scope, press Autoset, click the\n"
+        "  trigger's Level and type 2.5, then press Single. Click SW1, and after a moment click it\n"
+        "  again: 40 bits follow. Click U2 to choose whether its buttons change the temperature\n"
+        "  or the humidity.",
+        [
+            P(
+                "Simulation_SPICE:VDC",
+                "V1",
+                (8, 16),
+                {"+": "RAIL", "-": GROUND},
+                "5V",
+                fields={"Sim.Params": "dc=5"},
+            ),
+            P("Device:R", "R1", (18, 17.5), {"1": "RAIL", "2": "LIGHT"}, "47k"),
+            P("Device:R_Photo", "R2", (18, 25.5), {"1": "LIGHT", "2": GROUND}, "GL5528"),
+            P("Device:R", "R3", (25, 12.5), {"1": "RAIL", "2": "LED"}, "330"),
+            P("Device:LED", "D1", (25, 16.5), {"A": "LED", "K": "Q1C"}, "LED white", turn=90),
+            P(
+                "Transistor_BJT:2N3904",
+                "Q1",
+                (24, 22),
+                {"C": "Q1C", "B": "LIGHT", "E": GROUND},
+                "2N3904",
+            ),
+            P(
+                "Sensor_Temperature:LM35-LP",
+                "U1",
+                (36, 16),
+                {"+V_{S}": "RAIL", "V_{OUT}": "LM35", "GND": GROUND},
+                "LM35-LP",
+            ),
+            P("Device:R", "R4", (50, 13.5), {"1": "RAIL", "2": "NTC"}, "10k"),
+            P("Device:Thermistor_NTC", "TH1", (50, 19.5), {"1": "NTC", "2": GROUND}, "10k"),
+            P("Connector:TestPoint", "TP1", (57, 16.5), {"1": "NTC"}, "NTC", turn=270),
+            P(
+                "Sensor:DHT11",
+                "U2",
+                (62, 20),
+                {"VDD": "RAIL", "DATA": "DATA", "NC": None, "GND": GROUND},
+                "DHT11",
+            ),
+            P("Device:R", "R5", (67, 14.5), {"1": "RAIL", "2": "DATA"}, "4k7"),
+            P("Switch:SW_Push", "SW1", (67, 24.5), {"1": "DATA", "2": GROUND}, "Ask", turn=270),
+            P(
+                "KiSim:Oscilloscope",
+                "SC1",
+                (80, 21.5),
+                {"A": "DATA", "B": "LM35", "C": None, "D": None},
+                "Oscilloscope",
+            ),
+        ],
+        wires=[
+            ["V1.+", (8, 10), (67, 10), "R5.1"],
+            [(18, 10), "R1.1"],
+            ["R1.2", "R2.1"],
+            [(18, 22), "Q1.B"],
+            [(25, 10), "R3.1"],
+            ["R3.2", "D1.A"],
+            ["D1.K", "Q1.C"],
+            [(36, 10), "U1.+V_{S}"],
+            ["U1.V_{OUT}", (44, 16), (44, 30), (72, 30), (72, 21), "SC1.B"],
+            [(50, 10), "R4.1"],
+            ["R4.2", "TH1.1"],
+            [(50, 16.5), "TP1.1"],
+            [(62, 10), "U2.VDD"],
+            ["R5.2", (67, 20)],
+            [(67, 20), "SW1.1"],
+            ["U2.DATA", "SC1.A"],
+            ["U2.GND", (62, 26)],
+        ],
+        grounds=["V1.-", "R2.2", "Q1.E", "U1.GND", "TH1.2", (62, 26), "SW1.2"],
+        labels=[("RAIL", (10, 10)), ("DATA", (70, 20)), ("LM35", (46, 30))],
+        notes_at=(8, 39),
+        date="2026-12-24",
+    ),
 ]
 
 

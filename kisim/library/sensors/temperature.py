@@ -2,7 +2,8 @@
 many per degree. KiSim.Temperature is the temperature at Start.
 
 The supply is a single one, so none reads below 0 V: an LM35 stops at 0 °C. Shutdown pins are
-ignored. Figures are the datasheets' typical ones."""
+ignored. Figures are the datasheets' typical ones, but the TMP36's supply current is the most it
+takes: its datasheet gives no typical one."""
 
 from __future__ import annotations
 

@@ -4,6 +4,8 @@ They are made by tools/make_examples.py. These read them as KiSim does on Start,
 """
 
 import dataclasses
+import itertools
+import math
 import re
 import time
 from pathlib import Path
@@ -204,6 +206,72 @@ def test_dc_parts_respond_to_clicks():
     assert volts["/RAIL"] == pytest.approx(9, abs=0.1)
 
 
+@pytest.mark.chips
+def test_sensors_answer_what_they_sense():
+    """Darkness lights the LED, the LM35 and thermistor follow their temperature, and the DHT11
+    sends its reading when the button asks for it."""
+    circuit, parts = _circuit("sensors")
+    found, _ = channels.sources(_one(parts, "SC"), circuit)
+    (ldr,), (lm35,), (thermistor,), (dht,) = (
+        _kinds(parts, role) for role in ("photoresistor", "tempsensor", "thermistor", "dht")
+    )
+    (led,), (button,) = _kinds(parts, "led"), _kinds(parts, "button")
+    (divider,) = _kinds(parts, "probe")
+    engine = TransientEngine(circuit, speed=math.inf, watch=channels.watched(found), max_step=2e-5)
+    engine.capture.keep = 0.02
+
+    def run(seconds):
+        until, deadline = engine.time + seconds, time.monotonic() + 20
+        while engine.time < until:
+            assert time.monotonic() < deadline, "the simulation is too slow"
+            time.sleep(0.005)
+            engine.step()
+
+    def type_in(sensor, value):
+        kind, state = sensor.kind, engine.inputs()[sensor.uuid]
+        engine.set_input(sensor.uuid, kind.typed(str(value), state, sensor.params))
+
+    engine.start()
+    try:
+        run(0.01)
+        volts = engine.voltages()
+        assert engine.read()[led.uuid]["i"] < 1e-4  # daylight
+        assert volts["/LM35"] == pytest.approx(0.25, abs=0.002)
+        assert volts[divider.nets[0]] == pytest.approx(2.5, abs=0.01)
+        type_in(ldr, 10)
+        type_in(lm35, 40)
+        type_in(thermistor, 50)
+        run(0.01)
+        volts = engine.voltages()
+        assert engine.read()[led.uuid]["i"] > 1e-3
+        assert volts["/LM35"] == pytest.approx(0.40, abs=0.002)
+        assert volts[divider.nets[0]] < 1.6
+
+        type_in(dht, 31)
+        pressed = _click(engine, button, engine.inputs()[button.uuid])
+        run(0.025)
+        released = engine.time
+        _click(engine, button, pressed)
+        run(0.008)
+        record = engine.capture.record(released)
+        data = record.values["/DATA"]
+        edges = [
+            (record.times[i], data[i] > 2.5)
+            for i in range(1, len(data))
+            if (data[i] > 2.5) != (data[i - 1] > 2.5)
+        ]
+        # Each bit is a high time: short for 0, long for 1. The first is the sensor's hello, or
+        # what was left of the button's release
+        highs = [b[0] - a[0] for a, b in itertools.pairwise(edges) if a[1]][-40:]
+        assert len(highs) == 40
+        bits = "".join("1" if high > 50e-6 else "0" for high in highs)
+        humidity, _, celsius, _, checksum = (int(bits[i : i + 8], 2) for i in range(0, 40, 8))
+        assert (humidity, celsius) == (50, 31)
+        assert checksum == (humidity + celsius) & 255
+    finally:
+        engine.stop()
+
+
 @pytest.mark.parametrize("name", sorted(p.name for p in EXAMPLES.iterdir() if p.is_dir()))
 def test_each_sheet_is_titled_dated_and_its_notes_name_its_parts(name):
     """Renumbering a sheet must not leave its notes pointing at the wrong parts."""
@@ -218,7 +286,7 @@ def test_each_sheet_is_titled_dated_and_its_notes_name_its_parts(name):
         ]
     assert title.title and title.date and title.revision
     (notes,) = texts
-    named = set(re.findall(r"\b(?:BT|BZ|LP|RV|SC|SW|TP|VM|[CDFILQRV])\d+\b", notes))
+    named = set(re.findall(r"\b(?:BT|BZ|LP|RV|SC|SW|TH|TP|VM|[CDFILQRUV])\d+\b", notes))
     assert named and named <= references, f"not on the sheet: {named - references}"
 
 
