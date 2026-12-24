@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 
 from kisim.circuit.errors import ModelError
-from kisim.circuit.units import parse_value
+from kisim.circuit.units import read_value
 from kisim.library.sources.vsource import VoltageSource
 
 EDGE = 1e-3  # of a period
@@ -33,7 +33,7 @@ def _number(part, name: str, unit: str, default: str | None = None) -> float:
     if text is None:
         raise ModelError(f"missing field {name}")
     try:
-        return parse_value(text, unit)
+        return read_value(text, unit)
     except ValueError:
         try:
             return float(text)
@@ -44,7 +44,7 @@ def _number(part, name: str, unit: str, default: str | None = None) -> float:
 def _plain(text: str, unit: str) -> str | None:
     """`text` as a plain number, such as 1000 for 1k, or None if unreadable."""
     try:
-        return f"{parse_value(text, unit):.6g}"
+        return f"{read_value(text, unit):.6g}"
     except ValueError:
         try:
             return f"{float(text):.6g}"

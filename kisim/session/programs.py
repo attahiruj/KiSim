@@ -62,7 +62,7 @@ class Programs:
             self._windows[uuid] = McuWindow(
                 master,
                 component.reference,
-                f"{params['about']}, {units.si(params['hertz'], 'Hz')}",
+                f"{params['about']}, {units.setting(params['hertz'], 'Hz')}",
                 params["program"],
                 choose=lambda path, uuid=uuid: self.choose(uuid, path),
                 folder=self._folder,

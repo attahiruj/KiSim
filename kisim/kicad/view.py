@@ -249,9 +249,10 @@ class View:
         new = self._drawing(symbol, values)
         component = self._components[symbol.id.value]
         if component.kind.adjustable:
-            state = values.get("input", component.kind.initial_input(component.params))
-            setting = component.kind.setting(state, component.params)
-            new, fields = symbols.with_controls(symbol, new or symbol.definition.proto, setting)
+            setting, room, ends = _setting(component, values)
+            new, fields = symbols.with_controls(
+                symbol, new or symbol.definition.proto, setting, room, ends
+            )
             symbols.without_controls(symbol.proto)
             for field in fields:
                 symbol.proto.user_fields.add().CopyFrom(field)
@@ -277,11 +278,7 @@ class View:
         return {
             "look": kind.look(values, params),
             "readout": units.reading(values, component.probe) if component.probe else "",
-            "setting": (
-                kind.setting(values.get("input", kind.initial_input(params)), params)
-                if kind.adjustable
-                else ""
-            ),
+            "setting": _setting(component, values) if kind.adjustable else None,
         }
 
     def _fetch(self, uuids) -> list[SchematicSymbolInstance]:
@@ -294,6 +291,16 @@ class View:
             if error.code == ApiStatusCode.AS_BAD_REQUEST:  # none of them exist any more
                 return []
             raise
+
+
+def _setting(component: Component, values: dict) -> tuple[str, int, tuple[bool, bool]]:
+    """An adjustable part's setting, the most characters it may need, and whether it is at its
+    lowest and at its highest."""
+    kind, params = component.kind, component.params
+    state = values.get("input", kind.initial_input(params))
+    quantity, value = kind.quantity(state, params), kind.value(state, params)
+    room = max(len(quantity.text(v)) for v in (quantity.low, quantity.high, quantity.default))
+    return quantity.text(value), room, quantity.ends(value)
 
 
 def remove_leftover_controls(schematic: Schematic) -> int:

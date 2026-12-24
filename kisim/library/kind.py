@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from kisim.circuit.errors import ModelError
+from kisim.circuit.quantity import Quantity
 from kisim.circuit.schematic import Part
 from kisim.library.sketch import Shape
 
@@ -116,18 +117,33 @@ class Kind:
         """ngspice commands that put `state` into the circuit."""
         return []
 
+    # --- An adjustable part gives these three, and gets the rest from them
+
+    def quantity(self, state: Any, params: dict) -> Quantity:
+        """What an adjustable part's buttons change, with its unit and limits."""
+        raise NotImplementedError(self.role)
+
+    def value(self, state: Any, params: dict) -> float:
+        """What that is set to."""
+        raise NotImplementedError(self.role)
+
+    def with_value(self, state: Any, value: float, params: dict) -> Any:
+        """The state with it set to `value`, which is within its limits."""
+        raise NotImplementedError(self.role)
+
     def adjust(self, state: Any, steps: int, params: dict) -> Any:
         """The next state after pressing − (steps = -1) or + (steps = 1), for adjustable parts."""
-        return state
+        moved = self.quantity(state, params).moved(self.value(state, params), steps)
+        return self.with_value(state, moved, params)
 
     def setting(self, state: Any, params: dict) -> str:
         """The setting shown between an adjustable part's buttons, such as "9 V"."""
-        return ""
+        return self.quantity(state, params).text(self.value(state, params))
 
     def typed(self, text: str, state: Any, params: dict) -> Any:
-        """The state for a setting typed by hand, such as "7.5 V", for adjustable parts. Raises
+        """The state for a setting typed by hand, such as "7.5", for adjustable parts. Raises
         ValueError saying what is wrong with it."""
-        raise ValueError("this part has no value to set")
+        return self.with_value(state, self.quantity(state, params).read(text), params)
 
     def settle(self, state: Any, values: dict, params: dict) -> Any:
         """The state the part moves to by itself after a solve with `values`, such as a fuse

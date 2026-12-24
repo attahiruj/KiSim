@@ -116,7 +116,7 @@ def test_rapid_taps_each_step_the_value_without_reaching_kicad(kicad, monkeypatc
     monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
     app = App(schematic)
     v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
-    start, step = app._inputs[v1], app._components[v1].params["step"]
+    start, step = app._inputs[v1], app._components[v1].params["quantity"].step
     app._view.start(app._parts)
     calls = []
     for name in ("shield", "unshield"):
@@ -153,8 +153,8 @@ def test_a_double_click_on_the_value_lets_it_be_typed(kicad, monkeypatch):
     class Entry:
         open = True
 
-        def __init__(self, _root, title, value, on_enter, at=None):
-            opened.append((title, value))
+        def __init__(self, _root, title, quantity, value, on_enter, at=None):
+            opened.append((title, quantity.text(value), quantity.limits()))
             self.enter = on_enter
 
         def close(self):
@@ -174,8 +174,8 @@ def test_a_double_click_on_the_value_lets_it_be_typed(kicad, monkeypatch):
         app._tick()
         app._taps.taps = 1  # a triple click opens no second one
         app._tick()
-        assert opened == [("V1: new value", "5 V")]
-        app._entry.enter("7.5 V")
+        assert opened == [("V1: voltage", "5 V", "0 to 20 V")]
+        app._entry.enter(7.5)
         app._tick()
         assert app._inputs[v1] == 7.5
         assert app._parts[v1]["v"] == pytest.approx(7.5)
@@ -186,9 +186,6 @@ def test_a_double_click_on_the_value_lets_it_be_typed(kicad, monkeypatch):
             if f.name == symbols.control_name(v1, "setting")
         ]
         assert texts == ["7.5 V"]
-        with pytest.raises(ValueError, match="Cannot read"):
-            app._entry.enter("lots")
-        assert app._inputs[v1] == 7.5
     finally:
         app._view.stop()
         app._write_state(running=False)
@@ -208,7 +205,7 @@ def test_a_sources_buttons_step_its_voltage_and_clicking_its_body_does_not(kicad
         for clicked in (symbols.control_name(v1, "plus"), symbols.control_name(v1, "plus"), v1):
             monkeypatch.setattr(link, "selected", lambda _schematic, name=clicked: name)
             app._tick()
-        step = app._components[v1].params["step"]
+        step = app._components[v1].params["quantity"].step
         assert app._inputs[v1] == pytest.approx(start + 2 * step)
         assert app._parts[v1]["v"] == pytest.approx(start + 2 * step)
         assert app.probe_reading().startswith("V1: ")  # its buttons probe it too
@@ -340,3 +337,76 @@ def test_a_part_can_be_clicked_again_after_its_menu_was_closed(kicad, monkeypatc
         monkeypatch.undo()
         app._view.stop()
         app._write_state(running=False)
+
+
+def test_what_is_clicked_while_paused_shows_at_once_and_acts_once_it_goes_on(kicad, monkeypatch):
+    from kisim.kicad import symbols
+
+    schematic = kicad.get_schematic()
+    monkeypatch.setattr(schematic, "clear_selection", lambda: None)  # not in headless mode
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    app = App(schematic)
+    ids = {s.reference: s.id.value for s in schematic.get_symbols()}
+    app._saved_at = app._file.stat().st_mtime_ns
+    app._view.start(app._parts)
+    app._write_state(running=True)
+    clicks = [ids["SW1"], None, symbols.control_name(ids["V1"], "plus"), None]
+    monkeypatch.setattr(link, "selected", lambda _s: clicks.pop(0) if clicks else None)
+    try:
+        app._toggle_pause()
+        for _ in range(4):
+            app._tick()
+        assert app._inputs[ids["SW1"]] is True and app._inputs[ids["V1"]] == 5.5
+        assert app._view._shown[ids["SW1"]]["look"] is True
+        assert app._view._shown[ids["V1"]]["setting"][0] == "5.5 V"
+        assert app._parts[ids["D1"]]["glow"] < 0.01
+        assert "press \u25b6" in app._message(paused=True)
+        app._toggle_pause()
+        app._tick()
+        assert app._parts[ids["D1"]]["glow"] > 0.5
+        assert app._parts[ids["V1"]]["v"] == pytest.approx(5.5)
+    finally:
+        app._view.stop()
+        app._write_state(running=False)
+
+
+def test_a_stop_asked_for_during_a_click_is_not_lost(kicad):
+    from kisim.session import state
+
+    app = App(kicad.get_schematic())
+    app._write_state(running=True)
+    assert state.request_stop(app.state_path)
+    app._write_state(running=True)  # as a click in the same tick does
+    assert state.should_stop(app.state_path, app._session)
+
+
+def test_pause_works_where_no_state_can_be_written(kicad, monkeypatch):
+    from kisim.session import state
+
+    def refuse(*_args):
+        raise OSError("read-only")
+
+    app = App(kicad.get_schematic())
+    monkeypatch.setattr(state, "_store", refuse)
+    app._write_state(running=True)
+    app._toggle_pause()
+    assert app._paused
+    app._toggle_pause()
+    assert not app._paused
+
+
+def test_a_circuit_that_stops_solving_keeps_the_run_and_can_recover(kicad, monkeypatch):
+    from kisim.engine import EngineError
+
+    app = App(kicad.get_schematic())
+    good = app._engine.step
+
+    def bad():
+        raise EngineError("ngspice could not solve the circuit.")
+
+    monkeypatch.setattr(app._engine, "step", bad)
+    app._solve()
+    assert "could not solve" in app._message(paused=False)
+    monkeypatch.setattr(app._engine, "step", good)
+    app._solve()
+    assert app._message(paused=False) == ""

@@ -6,13 +6,14 @@ current into pin 1, and its v is the wiper's voltage over pin 3's."""
 
 from __future__ import annotations
 
-from kisim.circuit import units
 from kisim.circuit.errors import ModelError
+from kisim.circuit.quantity import Quantity
 from kisim.circuit.units import parse_value
 from kisim.library.kind import Kind, number
 from kisim.library.sketch import Line
 
 STEP = 0.1
+WIPER = Quantity("position", "%", default=50.0, low=0.0, high=100.0, step=STEP * 100)
 SMALLEST_OHMS = 1e-3  # a wiper at the end of the track; ngspice refuses 0 ohms
 
 # The stock US symbol's zigzag, from pin 3 to pin 1
@@ -63,21 +64,14 @@ class Potentiometer(Kind):
             step = -step
         return (round(min(max(position + step, 0.0), 1.0), 6), step)
 
-    def adjust(self, state, steps, params):
-        position, step = state
-        return (round(min(max(position + steps * STEP, 0.0), 1.0), 6), step)
+    def quantity(self, state, params):
+        return WIPER
 
-    def typed(self, text, state, params):
-        try:
-            percent = units.read_value(text, "")
-        except ValueError:
-            raise ValueError(f"Cannot read \u201c{text.strip()}\u201d. Try 25 %.") from None
-        if not 0 <= percent <= 100:
-            raise ValueError("It must be from 0 % to 100 %.")
-        return (round(percent / 100, 6), state[1])
+    def value(self, state, params):
+        return round(state[0] * 100, 4)
 
-    def setting(self, state, params):
-        return f"{state[0] * 100:.0f} %"
+    def with_value(self, state, value, params):
+        return (round(value / 100, 6), state[1])
 
     def apply_input(self, name, state, params):
         upper, lower = self._split(params["ohms"], state[0])

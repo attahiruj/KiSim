@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import signal
 import sys
@@ -42,6 +43,7 @@ STEPS_PER_SCREEN = 500  # at least, across a scope's screen
 STEPS_WITH_CHIPS = 200
 SHORTEST_HISTORY = 0.01  # seconds of recording kept at least
 READY = "Ready: press \u25b6 to start"  # shown while a run started paused waits
+PAUSED = "Paused: press \u25b6 to go on"
 
 
 class App:
@@ -88,7 +90,9 @@ class App:
         else:
             self._engine = Engine(self._circuit)
         self._scopes: dict[str, ScopeWindow] = {}
-        self._failure = ""  # why a run over time stopped, shown in the panel
+        self._failure = ""  # why the circuit cannot be simulated any more, shown in the panel
+        self._own_pause = False  # paused, when the state file that says so cannot be written
+        self._unsolved = False  # inputs were changed while paused
         self._redrawn_at = 0.0
         # The state of each part that takes clicks, such as whether a button is pressed
         self._inputs = initial_inputs(self._circuit.components)
@@ -99,6 +103,7 @@ class App:
 
         self._view = View(schematic, self._circuit.components)
         self._session = str(uuid_module.uuid4())
+        self._state_written = False
         self._saved_at = 0
         self._stopping = False
         self._restarting = False  # the panel's Restart was clicked
@@ -126,8 +131,8 @@ class App:
         if self._run_settings.start_paused:
             self._wait_for_play()
         panel = Panel(
-            on_pause=lambda: state.toggle_pause(self.state_path),
-            on_stop=lambda: state.request_stop(self.state_path),
+            on_pause=self._toggle_pause,
+            on_stop=lambda: setattr(self, "_stopping", True),
             on_restart=lambda: setattr(self, "_restarting", True),
             settings=self._run_settings,
             on_settings=self._settings_changed,
@@ -152,12 +157,10 @@ class App:
                 for scope in self._scopes.values():
                     scope.update(now)
                 self._programs.update(now)
-                paused = state.is_paused(self.state_path)
+                paused = self._paused
                 if self._ready and not paused:
                     self._ready = False  # played
-                reading = self._failure or self.probe_reading() or self._programs.notice()
-                reading = reading or (READY if self._ready else "")
-                panel.update(paused, reading)
+                panel.update(paused, self._message(paused))
                 self._wait()
             self._close_scopes()
             self._programs.close()
@@ -168,6 +171,10 @@ class App:
             self._patiently(self._finish)
         except ConnectionError:
             pass  # KiCad closed, and took the unsaved live values with it
+        except Exception:
+            with contextlib.suppress(Exception):  # the first error is the one to report
+                self._view.stop()
+            raise
         finally:
             self._close_scopes()
             self._programs.close()
@@ -181,11 +188,13 @@ class App:
                 self._write_state(running=False)
 
     def _tick(self) -> None:
-        paused = state.is_paused(self.state_path)
+        paused = self._paused
         if self._circuit.timed:
             self._follow_pause(paused)
+        if self._unsolved and not paused:
+            self._solve()
         if self._taps is not None:
-            self._follow_taps(paused)
+            self._follow_taps()
         clicked = link.selected(self._schematic)
         if clicked in self._components or clicked in self._nets:
             self._probed = clicked  # probing only reads, so it works while paused too
@@ -212,9 +221,8 @@ class App:
             self._schematic.clear_selection()  # so that clicking it again registers
             self._protect(uuid, steps)
             self._probed = uuid
-            if not paused:
-                self._adjust(uuid, steps)
-        elif body and self._takes_clicks(clicked) and not paused:
+            self._adjust(uuid, steps)
+        elif body and self._takes_clicks(clicked):
             self._click(clicked)
         elif self._circuit.timed and not paused and not self._failure:
             self._solve()  # values change by themselves over time
@@ -279,13 +287,13 @@ class App:
             self._inputs[uuid] = self._components[uuid].kind.click(self._inputs[uuid])
         self._changed(uuid)
 
-    def _follow_taps(self, paused: bool) -> None:
+    def _follow_taps(self) -> None:
         """Do what is being tapped once more for each further tap: click the part, or step its
         value. When the taps are over, KiCad gets its clicks again."""
         uuid, steps = self._tapped
         over = self._taps.over  # before taking, so that no last tap is missed
         count = self._taps.take()
-        if count and not paused:
+        if count:
             if steps == BODY:
                 if self._takes_clicks(uuid):
                     self._click(uuid, count)
@@ -311,17 +319,18 @@ class App:
         if self._root is None:
             return
         component = self._components[uuid]
+        quantity = component.kind.quantity(self._inputs[uuid], component.params)
         mouse = self._mouse.read()
         self._entry = ValueEntry(
-            self._root, f"{component.reference}: new value",
-            component.kind.setting(self._inputs[uuid], component.params),
-            lambda text: self._typed(uuid, text), at=mouse[:2] if mouse else None,
+            self._root, f"{component.reference}: {quantity.name}", quantity,
+            component.kind.value(self._inputs[uuid], component.params),
+            lambda value: self._typed(uuid, value), at=mouse[:2] if mouse else None,
         )  # fmt: skip
 
-    def _typed(self, uuid: str, text: str) -> None:
-        """Set a part's setting to what was typed. Raises ValueError if that cannot be."""
+    def _typed(self, uuid: str, value: float) -> None:
+        """Set a part's setting to a value that was typed."""
         component = self._components[uuid]
-        self._inputs[uuid] = component.kind.typed(text, self._inputs[uuid], component.params)
+        self._inputs[uuid] = component.kind.with_value(self._inputs[uuid], value, component.params)
         self._changed(uuid)  # the next tick shows it
 
     def _wait(self) -> None:
@@ -343,9 +352,14 @@ class App:
             time.sleep(min(QUICK_TICK, max(end - now, 0)))
 
     def _changed(self, uuid: str) -> None:
-        """Put a part's new input into the simulation, and show the result."""
+        """Put a part's new input into the simulation, and show the result. While paused, only the
+        part itself changes: the circuit answers once it goes on."""
         self._engine.set_input(uuid, self._inputs[uuid])
-        self._solve()
+        if self._paused:
+            self._parts[uuid] = {**self._parts[uuid], "input": self._inputs[uuid]}
+            self._unsolved = True
+        else:
+            self._solve()
         self._write_state(running=True)
 
     def restart(self) -> None:
@@ -356,8 +370,8 @@ class App:
         self._restarting = False
         if self._run_settings.start_paused:
             self._wait_for_play()
-        elif state.is_paused(self.state_path):
-            state.toggle_pause(self.state_path)
+        elif self._paused:
+            self._toggle_pause()
         self._engine.reset()
         if self._ready and self._circuit.timed:
             self._engine.pause()
@@ -383,9 +397,30 @@ class App:
 
     def _wait_for_play(self) -> None:
         """Pause, to wait for the play button, as the settings ask a fresh start to."""
-        if not state.is_paused(self.state_path):
-            state.toggle_pause(self.state_path)
+        if not self._paused:
+            self._toggle_pause()
         self._ready = True
+
+    @property
+    def _paused(self) -> bool:
+        return self._own_pause or state.is_paused(self.state_path)
+
+    def _toggle_pause(self) -> None:
+        try:
+            if not self._own_pause and state.toggle_pause(self.state_path) is not None:
+                return
+        except OSError:
+            pass
+        self._own_pause = not self._own_pause  # a read-only project has no state file
+
+    def _message(self, paused: bool) -> str:
+        """What the floating window says under its icons."""
+        text = self._failure or self.probe_reading() or self._programs.notice()
+        if not paused:
+            return text
+        if self._failure or not text:
+            return text or (READY if self._ready else PAUSED)
+        return f"{text}\n{READY if self._ready else PAUSED}"
 
     def _settings_changed(self, name: str) -> None:
         """The floater changed a run setting: keep it, and put it into the running simulation.
@@ -487,15 +522,19 @@ class App:
             self._programs.kept()
 
     def _solve(self) -> None:
+        self._unsolved = False
         try:
             self._engine.step()
         except EngineError as error:
-            if not self._circuit.timed:
-                raise
+            if not self._parts:
+                raise  # it never worked, so there is nothing to show
             # Keep the run, so that Stop still restores the schematic, and say why it stopped
-            self._failure = f"Simulation stopped: {str(error).splitlines()[0]}"
+            what = "Simulation stopped" if self._circuit.timed else "Cannot solve the circuit"
+            self._failure = f"{what}: {str(error).splitlines()[0].rstrip(':')}"
             print(f"KiSim: {error}", file=sys.stderr)
             return
+        if not self._circuit.timed:
+            self._failure = ""  # a click can put right what an earlier one broke
         self._inputs.update(self._engine.inputs())  # parts such as fuses change by themselves
         self._parts = {uuid: dict(values) for uuid, values in self._engine.read().items()}
         self._voltages = dict(self._engine.voltages())
@@ -520,10 +559,13 @@ class App:
         self._view.start(self._parts)
 
     def _write_state(self, running: bool) -> None:
+        if running and self._state_written and state.should_stop(self.state_path, self._session):
+            return  # leave the request to stop, which the main loop is about to see
         try:
             # Keep a pause that the Pause button set since the last write
             paused = running and state.is_paused(self.state_path)
             state.write(self.state_path, self._session, running, self._parts, paused)
+            self._state_written = True
         except OSError:
             pass  # a read-only project can still be simulated
 

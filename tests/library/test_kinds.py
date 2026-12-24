@@ -13,6 +13,7 @@ from kisim.library.chip import Chip
 from kisim.library.kind import Kind
 from kisim.library.sensor import Sensor
 from kisim.library.sketch import Circle, Line
+from kisim.library.sources.dc import DcSource
 
 KINDS = list(library.KINDS.values())
 IDS = [kind.role for kind in KINDS]
@@ -20,7 +21,7 @@ IDS = [kind.role for kind in KINDS]
 
 def _params(kind: Kind) -> dict:
     """Plausible params for kinds whose drawing or input reads them."""
-    if isinstance(kind, Sensor):
+    if isinstance(kind, Sensor | DcSource):
         return checks.example(kind, min(kind.stock))[1]
     return {
         "color": "red", "vf": 2.0, "mode": "toggle", "ohms": 1.0, "volts": 1.0, "amps": 1.0,
@@ -78,6 +79,7 @@ def test_inputs_change_on_click_or_buttons_and_reach_the_netlist(kind: Kind):
     [
         ("vsource", {"KiSim.V": "9"}, 9.0, [1, 1], "11 V"),
         ("vsource", {"KiSim.V": "9"}, 9.0, [-1] * 12, "0 V"),  # never below 0
+        ("vsource", {"KiSim.V": "5", "KiSim.Max": "6"}, 5.0, [1] * 9, "6 V"),
         ("vsource", {"KiSim.V": "5", "KiSim.Step": "0.1"}, 5.0, [-1, -1], "4.8 V"),
         ("vsource", {"KiSim.V": "3.3"}, 3.3, [1], "3.8 V"),
         ("vsource", {"KiSim.V": "-5"}, -5.0, [1] * 20, "0 V"),  # nor above it, if negative

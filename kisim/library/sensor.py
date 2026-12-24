@@ -10,67 +10,11 @@ one answers: with a voltage, or by changing its resistance.
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 from kisim.circuit.errors import ModelError
-from kisim.circuit.units import read_value
+from kisim.circuit.quantity import Quantity
 from kisim.library.kind import Kind
-
-LADDER = (1.0, 2.0, 5.0)
-
-
-@dataclass(frozen=True)
-class Quantity:
-    name: str  # as code names it, such as "temperature"; its field is KiSim.Temperature
-    unit: str
-    default: float
-    low: float
-    high: float
-    # What − and + change it by, or None to go 0, 1, 2, 5, 10, 20..., for one spanning decades
-    step: float | None = 1.0
-
-    @property
-    def field(self) -> str:
-        return f"KiSim.{self.name[:1].upper()}{self.name[1:]}"
-
-    def text(self, value: float) -> str:
-        return f"{value:.6g} {self.unit}"
-
-    def read(self, text: str) -> float:
-        """The value `text` gives, such as "21.5" or "21.5 °C". Raises ValueError saying what is
-        wrong with it."""
-        number = text.strip()
-        if number.lower().endswith(self.unit.lower()):
-            number = number[: len(number) - len(self.unit)]
-        try:
-            value = read_value(number, "")
-        except ValueError:
-            example = self.text(self.default)
-            raise ValueError(f"Cannot read \u201c{text.strip()}\u201d. Try {example}.") from None
-        if not self.low <= value <= self.high:  # also true of nan
-            raise ValueError(f"It must be from {self.text(self.low)} to {self.text(self.high)}.")
-        return value
-
-    def moved(self, value: float, steps: int) -> float:
-        """`value` after `steps` presses of + (or of −, below 0), kept in range."""
-        if self.step is not None:
-            value = float(f"{value + steps * self.step:.10g}")
-        else:
-            for _ in range(abs(steps)):
-                value = _rung(value, up=steps > 0)
-        return min(max(value, self.low), self.high)
-
-
-def _rung(value: float, up: bool) -> float:
-    """The next of 0, 1, 2, 5, 10, 20... above or below `value`."""
-    if value < 1 or (value <= 1 and not up):
-        return 1.0 if up else 0.0
-    power = math.floor(math.log10(value))
-    rungs = [float(f"{m}e{e}") for e in (power - 1, power, power + 1) for m in LADDER]
-    if up:
-        return min(r for r in rungs if r > value * (1 + 1e-9))
-    return max(r for r in rungs if r < value * (1 - 1e-9))
 
 
 class Sensor(Kind):
@@ -111,19 +55,13 @@ class Sensor(Kind):
         chosen, values = state
         return ((chosen + 1) % len(values), values)
 
-    def adjust(self, state, steps, params):
-        chosen, values = state
-        return self._with(state, params["quantities"][chosen].moved(values[chosen], steps))
+    def quantity(self, state, params):
+        return params["quantities"][state[0]]
 
-    def typed(self, text, state, params):
-        return self._with(state, params["quantities"][state[0]].read(text))
+    def value(self, state, params):
+        return state[1][state[0]]
 
-    def setting(self, state, params):
-        chosen, values = state
-        return params["quantities"][chosen].text(values[chosen])
-
-    @staticmethod
-    def _with(state, value: float):
+    def with_value(self, state, value, params):
         chosen, values = state
         return (chosen, (*values[:chosen], value, *values[chosen + 1 :]))
 

@@ -32,8 +32,8 @@ def problems(kind: Kind) -> list[str]:
         found.append("it takes part in the circuit but has no spice()")
     if not kind.in_circuit and kind.measures_current:
         found.append("a part that is not in the circuit cannot have measures_current")
-    if kind.adjustable and type(kind).typed is Kind.typed:
-        found.append("an adjustable part needs typed()")
+    if kind.adjustable and type(kind).quantity is Kind.quantity:
+        found.append("an adjustable part needs quantity(), value() and with_value()")
     found += [
         f"stock symbols are written Library:Symbol, not '{symbol}'"
         for symbol in sorted(kind.stock)
@@ -103,6 +103,9 @@ def _exercise(kind: Kind, part: Part, params: dict) -> None:
     if kind.clickable:
         kind.apply_input("0", kind.click(state), params)
     if kind.adjustable:
+        quantity = kind.quantity(state, params)
+        if not quantity.low <= kind.value(state, params) <= quantity.high:
+            raise ValueError("an adjustable part must start within its limits")
         if not kind.setting(state, params):
             raise ValueError("setting() must say what an adjustable part is set to")
         for steps in (-1, 1):

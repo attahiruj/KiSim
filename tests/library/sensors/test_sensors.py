@@ -6,8 +6,8 @@ from support.circuits import part
 from kisim import library
 from kisim.circuit import convert, model
 from kisim.circuit.errors import ModelError
+from kisim.circuit.quantity import Quantity
 from kisim.engine import Engine
-from kisim.library.sensor import Quantity
 from kisim.library.sensors import photoresistor, temperature, thermistor
 from kisim.library.variant import Variant
 
@@ -126,9 +126,9 @@ def test_quantities_read_what_they_show_and_refuse_the_impossible():
     assert quantity.read(quantity.text(21.5)) == 21.5
     assert quantity.read(" -10 ") == -10
     for text in ("126", "nan", "inf"):
-        with pytest.raises(ValueError, match="from -40 \u00b0C to 125 \u00b0C"):
+        with pytest.raises(ValueError, match="from -40 to 125 \u00b0C"):
             quantity.read(text)
-    with pytest.raises(ValueError, match="Try 25 \u00b0C"):
+    with pytest.raises(ValueError, match="such as 25"):
         quantity.read("hot")
 
 

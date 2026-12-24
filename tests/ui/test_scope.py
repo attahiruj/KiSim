@@ -150,25 +150,84 @@ def test_a_channel_is_selected_and_hidden_by_separate_controls(scope):
     assert scope.settings.channels["B"].shown
 
 
-def test_values_can_be_typed():
+def test_a_typed_scale_goes_to_the_nearest_step():
     from kisim.scope.analysis import TIME_PER_DIV, VOLTS_PER_DIV
-    from kisim.ui.scope import nearest, read_value
+    from kisim.ui.scope import nearest
 
-    assert read_value("-2.5", "V") == pytest.approx(-2.5)
-    assert read_value("500mV/div", "V") == pytest.approx(0.5)
-    assert read_value("\u2212200 us", "s") == pytest.approx(-200e-6)
-    assert read_value("+0.5 div", "") == pytest.approx(0.5)
-    assert read_value("25 %", "") == pytest.approx(25)
-    with pytest.raises(ValueError):
-        read_value("fast", "s")
     assert nearest(TIME_PER_DIV, 1.7e-3) == pytest.approx(2e-3)
     assert nearest(VOLTS_PER_DIV, 0.3) == pytest.approx(0.2)
 
 
-def test_typed_values_and_keys_change_the_settings(scope):
-    scope._enter_time("200 us")
+def _field(scope, key):
+    """The field open over a stepper's number."""
+    import tkinter
+
+    found = [w for w in scope._widgets[key].master.winfo_children() if type(w) is tkinter.Entry]
+    return found[0] if found else None
+
+
+def _type(scope, key, text, press="<Return>"):
+    """Type `text` as a stepper's value and press Enter. Gives the field if it is still open."""
+    scope._edit(key)
+    entry = _field(scope, key)
+    entry.delete(0, "end")
+    entry.insert(0, text)
+    scope._window.update()
+    entry.focus_force()
+    scope._window.update()
+    entry.event_generate(press)
+    scope._window.update()
+    return _field(scope, key)
+
+
+def test_fields_hold_a_number_with_its_unit_beside_them(scope):
+    scope.settings.time_per_div = 2e-3
+    scope._refresh_controls()
+    assert (scope._widgets["time"].cget("text"), scope._widgets["time_unit"].cget("text")) == (
+        "2", "ms",
+    )  # fmt: skip
+    scope._edit("time")
+    assert _field(scope, "time").get() == "2"
+    assert scope._widgets["time_unit"].cget("text") == "ms"
+    assert "from 0.0001 to 1000 ms" in scope._hint.cget("text")
+    scope._end_edit()
+    assert _field(scope, "time") is None and scope.settings.time_per_div == 2e-3
+    assert _type(scope, "time", "5") is None
+    assert scope.settings.time_per_div == pytest.approx(5e-3)
+    assert _type(scope, "time", "200 us") is None  # a unit is understood all the same
     assert scope.settings.time_per_div == pytest.approx(200e-6)
-    scope._enter_level("-1.5 V")
+    assert _type(scope, "time", "3", press="<Escape>") is None
+    assert scope.settings.time_per_div == pytest.approx(200e-6)
+
+
+def test_a_number_beyond_the_limits_is_refused_and_can_be_corrected(scope):
+    before = scope.settings.channels["A"].position
+    entry = _type(scope, "position", "9")
+    assert entry is not None and scope.settings.channels["A"].position == before
+    assert "from -4 to 4 div" in scope._hint.cget("text")
+    entry.delete(0, "end")
+    entry.insert(0, "-2")
+    entry.event_generate("<Return>")
+    assert scope.settings.channels["A"].position == -2
+    entry = _type(scope, "level", "high")
+    assert entry is not None and "Cannot read" in scope._hint.cget("text")
+
+
+def test_a_button_ends_the_typing_first(scope):
+    scope._edit("trigger_at")
+    entry = _field(scope, "trigger_at")
+    entry.delete(0, "end")
+    entry.insert(0, "30")
+    scope._widgets["edge_falling"].event_generate("<Button-1>")
+    scope._window.update()
+    assert _field(scope, "trigger_at") is None
+    assert scope.settings.trigger_at == pytest.approx(0.3) and not scope.settings.trigger_rising
+
+
+def test_typed_values_and_keys_change_the_settings(scope):
+    scope._enter_time(200e-6)
+    assert scope.settings.time_per_div == pytest.approx(200e-6)
+    scope._enter_level(-1.5)
     assert scope.settings.trigger_level == pytest.approx(-1.5)
 
     class Key:

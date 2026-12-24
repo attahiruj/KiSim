@@ -1,3 +1,5 @@
+import pytest
+
 from kisim.circuit import convert, model
 from kisim.circuit.schematic import Part, Pin
 
@@ -50,6 +52,19 @@ def test_a_source_without_a_voltage_is_not_guessed():
     assert convert.missing_fields([_part("V1", "Simulation_SPICE:VDC", "VDC")]) == {}
     added = convert.missing_fields([_part("V1", "Simulation_SPICE:VDC", "5 V")])
     assert added["u-V1"]["KiSim.V"] == "5"
+
+
+@pytest.mark.parametrize(
+    ("value", "sim_params", "volts"),
+    [
+        ("9V", "", "9"), ("500mV", "", "0.5"), ("3V3", "", "3.3"), ("Li-ion 3.7 V", "", "3.7"),
+        ("-12", "", "-12"), ("CR2032", "", None), ("CR2032 3V", "", "3"), ("VDC", "dc=-5", "-5"),
+        ("VDC", "dc=500m", "0.5"),
+    ],
+)  # fmt: skip
+def test_a_sources_volts_are_read_from_its_value(value, sim_params, volts):
+    part = _part("V1", "Simulation_SPICE:VDC", value, sim_params=sim_params)
+    assert convert.missing_fields([part]).get("u-V1", {}).get("KiSim.V") == volts
 
 
 def test_two_stock_leds_in_series_simulate_after_conversion():

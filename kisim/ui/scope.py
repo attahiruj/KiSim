@@ -34,8 +34,10 @@ import csv
 import math
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
-from kisim.circuit.units import read_value, setting, si
+from kisim.circuit.quantity import Quantity
+from kisim.circuit.units import setting, si
 from kisim.scope import analysis
 from kisim.scope.analysis import DIVISIONS_X, DIVISIONS_Y, TIME_PER_DIV, VOLTS_PER_DIV
 from kisim.scope.capture import Record
@@ -86,6 +88,15 @@ SMALL = ("", 8)
 MEASURES = ("Vpp", "Vrms", "Mean", "Max", "Min", "Freq", "Duty")
 CURSOR_COLUMNS = ("@ 1", "@ 2", "\u0394V")  # with the cursors on: each trace at both, and between
 
+# What the steppers set. The trigger level reaches as far as the largest V/div can show
+TIME = Quantity("time per division", "s", 1e-3, TIME_PER_DIV[0], TIME_PER_DIV[-1], prefixed=True)
+DELAY = Quantity("offset", "s", 0.0, 0.0, 0.0, prefixed=True)  # its limits follow the time base
+LEVEL_LIMIT = VOLTS_PER_DIV[-1] * DIVISIONS_Y
+LEVEL = Quantity("trigger level", "V", 0.0, -LEVEL_LIMIT, LEVEL_LIMIT, prefixed=True)
+TRIGGER_AT = Quantity("trigger position", "%", 50.0, 0.0, 100.0)
+VOLTS = Quantity("volts per division", "V", 1.0, VOLTS_PER_DIV[0], VOLTS_PER_DIV[-1], prefixed=True)
+POSITION = Quantity("position", "div", 0.0, -DIVISIONS_Y / 2, DIVISIONS_Y / 2)
+
 HINT = (
     "Wheel: zoom    Ctrl+wheel: volts    Drag: pan    Drag the edge markers    Double-click:"
     " recentre    ?: help"
@@ -115,7 +126,7 @@ HELP = (
     ("Cursor lines", "drag to measure between two times"),
     ("", ""),
     ("IN THE CONTROLS", ""),
-    ("A value", "click to type it, such as 2.5 V or 200 us"),
+    ("A number", "click to type it; its limits show under the screen"),
     ("A channel's row", "select it; its dot shows or hides it"),
     ("", ""),
     ("KEYS", ""),
@@ -236,6 +247,8 @@ class ScopeWindow:
         self._channel_rows: dict[str, tuple] = {}
         self._level_until = 0.0  # the trigger level's line shows until then
         self._note_until = 0.0  # a note replaces the hint under the screen until then
+        self._prompt = ""  # replaces that hint while a number is being typed
+        self._finish_edit: Callable[[bool], None] | None = None  # ends that
         self._help = None  # the window listing the controls, while it shows
         self._scale = 1.0  # how much larger than usual the fonts are, in pixels
         self._math_choice = None
@@ -389,7 +402,12 @@ class ScopeWindow:
             parent, text=text, bg=BUTTON, fg=options.pop("fg", TEXT), font=options.pop("font", FONT),
             padx=6, pady=3, cursor="hand2", width=width or 0, **options,
         )  # fmt: skip
-        button.bind("<Button-1>", lambda _: command())
+
+        def pressed(_event) -> None:
+            self._end_edit()  # as clicking a button does not take the focus from the field
+            command()
+
+        button.bind("<Button-1>", pressed)
         button.bind("<Enter>", lambda _: button.configure(relief="raised"), add="+")
         button.bind("<Leave>", lambda _: button.configure(relief="flat"), add="+")
         if tip:
@@ -410,59 +428,116 @@ class ScopeWindow:
         tk.Label(frame, text=title, bg=PANEL, fg=DIM, font=BOLD).pack(anchor="w")
         return frame
 
-    def _stepper(self, parent, key: str, on_step, width=9, tip=None, on_enter=None):
-        """A value between - and + buttons. The mouse wheel over it steps too. With `on_enter`,
-        a click on the value lets it be typed, and `on_enter` gets the text."""
+    def _stepper(self, parent, key: str, on_step, tip: str):
+        """The control for what _knob(key) gives: its number and unit between - and + buttons. The mouse
+        wheel over it steps it too, and a click on the number lets it be typed."""
         tk = self._tk
         row = tk.Frame(parent, bg=PANEL)
         self._button(row, "\u2212", lambda: on_step(-1), width=2, tip="Step down").pack(side="left")
-        value = tk.Label(row, text="", bg=SCREEN, fg=TEXT, font=MONO, width=width)
-        value.pack(side="left", padx=2)
+        cell = tk.Frame(row, bg=SCREEN, cursor="xterm")
+        cell.pack(side="left", padx=2, fill="y")
+        number = tk.Label(cell, bg=SCREEN, fg=TEXT, font=MONO, width=7, anchor="e", padx=0)
+        number.pack(side="left")
+        unit = tk.Label(cell, bg=SCREEN, fg=DIM, font=MONO, width=4, anchor="w", padx=2)
+        unit.pack(side="left")
         self._button(row, "+", lambda: on_step(1), width=2, tip="Step up").pack(side="left")
-        for widget in (row, value):
+        for widget in (row, cell, number, unit):
             widget.bind("<Button-4>", lambda _: on_step(1))
             widget.bind("<Button-5>", lambda _: on_step(-1))
             widget.bind("<MouseWheel>", lambda e: on_step(1 if e.delta > 0 else -1))
-        if on_enter is not None:
-            value.configure(cursor="xterm")
-            value.bind("<Button-1>", lambda _: self._edit(value, on_enter))
-            tip = f"{tip}\n\nClick to type a value. The wheel steps it." if tip else None
-        if tip:
-            _Tooltip(tk, value, tip)
-        self._widgets[key] = value
+        for widget in (cell, number, unit):
+            widget.bind("<Button-1>", lambda _: self._edit(key))
+            _Tooltip(tk, widget, f"{tip}\n\nClick to type a number. The wheel steps it.")
+        self._widgets[key], self._widgets[f"{key}_unit"] = number, unit
         return row
 
-    def _edit(self, label, on_enter: Callable[[str], None]) -> None:
-        """Type over a stepper's value: Enter or leaving it sets it, Esc puts it back."""
+    def _knob(self, key: str) -> tuple[Quantity, float, Callable[[float], None]] | None:
+        """What a stepper sets, its value now, and what sets it to a typed one. None for a
+        channel's without a channel."""
+        s = self.settings
+        channel = s.channels[self._selected] if self._selected is not None else None
+        if key == "time":
+            return TIME, s.time_per_div, self._enter_time
+        if key == "delay":
+            most = self.display.most_delay(s)
+            return replace(DELAY, low=-most, high=most), s.delay, self._enter_delay
+        if key == "level":
+            return LEVEL, s.trigger_level, self._enter_level
+        if key == "trigger_at":
+            return TRIGGER_AT, s.trigger_at * 100, self._enter_trigger_at
+        if channel is None:
+            return None
+        if key == "volts":
+            return VOLTS, channel.volts_per_div, self._enter_volts
+        return POSITION, channel.position, self._enter_position
+
+    def _show_knob(self, key: str) -> None:
+        knob = self._knob(key)
+        if knob is None:
+            return
+        quantity, value, _ = knob
+        number, unit = quantity.shown(value)
+        self._widgets[key].configure(text=number)
+        self._widgets[f"{key}_unit"].configure(text=unit)
+
+    def _edit(self, key: str) -> None:
+        """Type over a stepper's number, its unit staying beside it and its limits under the
+        screen: Enter or leaving it sets it, Esc puts it back."""
+        self._end_edit()
+        knob = self._knob(key)
+        if knob is None:
+            return
         tk = self._tk
+        label, unit = self._widgets[key], self._widgets[f"{key}_unit"].cget("text")
+        quantity, _, on_enter = knob
         entry = tk.Entry(
-            label.master, bg=SCREEN, fg=TEXT, insertbackground=TEXT, font=MONO, justify="center",
+            label.master, bg=SCREEN, fg=TEXT, insertbackground=TEXT, font=MONO, justify="right",
             relief="flat", highlightthickness=1, highlightcolor=BUTTON_ON, width=label["width"],
         )  # fmt: skip
-        entry.insert(0, label.cget("text"))
+        before = label.cget("text")
+        entry.insert(0, before)
         entry.select_range(0, "end")
         entry.place(in_=label, x=0, y=0, relwidth=1, relheight=1)
         entry.focus_set()
+        limits = f"{quantity.name[:1].upper()}{quantity.name[1:]}: from {quantity.limits(unit)}."
+        self._prompt = f"{limits} Enter sets it, Esc puts it back."
+        self._note_until = 0.0
+        self._show_hint()
         done = []
 
-        def finish(commit: bool) -> None:
+        def finish(commit: bool, stay: bool = False) -> None:
             if done:
                 return
+            text, problem = entry.get().strip(), ""
+            if commit and text and text != before:
+                try:
+                    value = quantity.read(text, unit)
+                except ValueError as error:
+                    problem = str(error)
+            if problem and stay:
+                entry.select_range(0, "end")
+                self._note(problem)
+                return
             done.append(True)
-            text = entry.get()
+            self._prompt, self._finish_edit = "", None
             entry.destroy()
             self._canvas.focus_set()
-            if not commit:
-                return
-            try:
-                on_enter(text)
-            except (ValueError, KeyError):
-                self._note(f"Could not read \u201c{text}\u201d. Try a number, such as 2.5 V.")
+            self._show_hint()
+            if problem:
+                self._note(problem)
+            elif commit and text and text != before:
+                on_enter(value)
 
-        entry.bind("<Return>", lambda _: finish(True))
-        entry.bind("<KP_Enter>", lambda _: finish(True))
+        self._finish_edit = finish
+        entry.bind("<Return>", lambda _: finish(True, stay=True))
+        entry.bind("<KP_Enter>", lambda _: finish(True, stay=True))
         entry.bind("<Escape>", lambda _: finish(False))
         entry.bind("<FocusOut>", lambda _: finish(True))
+
+    def _end_edit(self) -> None:
+        """Set what is being typed, if anything is."""
+        if self._finish_edit is not None:
+            self._finish_edit(True)
 
     def _build_top(self, window):
         tk = self._tk
@@ -595,13 +670,13 @@ class ScopeWindow:
         horizontal.pack(fill="x")
         row = self._row(horizontal, "Time/div")
         self._stepper(
-            row, "time", self._step_time, on_enter=self._enter_time,
+            row, "time", self._step_time,
             tip="Time per division across the screen.\nThe wheel on the screen zooms around"
             " the pointer.",
         ).pack(side="left")  # fmt: skip
         row = self._row(horizontal, "Offset")
         self._stepper(
-            row, "delay", self._step_delay, on_enter=self._enter_delay,
+            row, "delay", self._step_delay,
             tip="How far the screen is panned from the trigger.\nDrag the screen, or Shift+wheel,"
             " to pan.",
         ).pack(side="left")  # fmt: skip
@@ -646,7 +721,7 @@ class ScopeWindow:
         )  # fmt: skip
         row = self._row(trigger, "Level")
         self._stepper(
-            row, "level", self._step_level, on_enter=self._enter_level,
+            row, "level", self._step_level,
             tip="The voltage the source must cross to trigger.\nOr drag the \u25c0 marker at the"
             " screen's right edge.",
         ).pack(side="left")  # fmt: skip
@@ -656,7 +731,7 @@ class ScopeWindow:
         ).pack(side="left", padx=(6, 0))  # fmt: skip
         row = self._row(trigger, "Position")
         self._stepper(
-            row, "trigger_at", self._step_trigger_at, on_enter=self._enter_trigger_at,
+            row, "trigger_at", self._step_trigger_at,
             tip="Where the trigger sits across the screen, 0 % at the left.\nOr drag the \u25bc"
             " marker at the screen's top.",
         ).pack(side="left")  # fmt: skip
@@ -714,14 +789,12 @@ class ScopeWindow:
         row = self._row(parent, "V/div")
         self._stepper(
             row, "volts", lambda by: self._step_volts(self._selected, by),
-            on_enter=self._enter_volts,
             tip="Volts per division up the screen, for the selected channel.\nCtrl+wheel on the"
             " screen zooms around the pointer.",
         ).pack(side="left")  # fmt: skip
         row = self._row(parent, "Position")
         self._stepper(
             row, "position", lambda by: self._step_position(self._selected, by),
-            on_enter=self._enter_position,
             tip="How far the selected channel is moved up, in divisions.\nOr drag its \u25b6"
             " marker at the screen's left edge.",
         ).pack(side="left")  # fmt: skip
@@ -807,15 +880,17 @@ class ScopeWindow:
         self.settings.time_per_div = analysis.nudge(TIME_PER_DIV, self.settings.time_per_div, by)
         self._changed()
 
-    def _enter_time(self, text: str) -> None:
-        self.settings.time_per_div = nearest(TIME_PER_DIV, read_value(text, "s"))
+    def _enter_time(self, seconds: float) -> None:
+        step = nearest(TIME_PER_DIV, seconds)
+        self._tell_step(TIME, seconds, step)
+        self.settings.time_per_div = step
         self._changed()
 
     def _step_delay(self, by: int) -> None:
         self._pan(by * self.settings.time_per_div)
 
-    def _enter_delay(self, text: str) -> None:
-        self._pan(read_value(text, "s") - self.settings.delay)
+    def _enter_delay(self, seconds: float) -> None:
+        self._pan(seconds - self.settings.delay)
 
     def _pan(self, seconds: float) -> None:
         """Move the screen later by `seconds`, or earlier if negative, as far as allowed."""
@@ -874,8 +949,8 @@ class ScopeWindow:
         self.settings.trigger_at = round(_clamp(self.settings.trigger_at + by * 0.1, 0.0, 1.0), 2)
         self._changed()
 
-    def _enter_trigger_at(self, text: str) -> None:
-        self._set(trigger_at=round(_clamp(read_value(text, "") / 100, 0.0, 1.0), 3))
+    def _enter_trigger_at(self, percent: float) -> None:
+        self._set(trigger_at=round(percent / 100, 3))
 
     def _step_level(self, by: int) -> None:
         source = self.display.source(self.settings)
@@ -883,12 +958,13 @@ class ScopeWindow:
             return
         channel = self.settings.channels[source]
         step = channel.volts_per_div / 10
-        self.settings.trigger_level = round((self.settings.trigger_level + by * step) / step) * step
+        level = round((self.settings.trigger_level + by * step) / step) * step
+        self.settings.trigger_level = _clamp(level, LEVEL.low, LEVEL.high)
         self._show_level()
         self._changed()
 
-    def _enter_level(self, text: str) -> None:
-        self.settings.trigger_level = read_value(text, "V")
+    def _enter_level(self, volts: float) -> None:
+        self.settings.trigger_level = volts
         self._show_level()
         self._changed()
 
@@ -927,6 +1003,7 @@ class ScopeWindow:
 
     def _select_channel(self, name: str) -> None:
         """Select a channel for the controls below the list, showing it if it was hidden."""
+        self._end_edit()  # that number was for the channel selected before
         if name not in self._sources:
             return
         self._selected = name
@@ -947,12 +1024,20 @@ class ScopeWindow:
         channel.volts_per_div = analysis.nudge(VOLTS_PER_DIV, channel.volts_per_div, by)
         self._changed()
 
-    def _enter_volts(self, text: str) -> None:
+    def _enter_volts(self, volts: float) -> None:
         if self._selected is None:
             return
-        channel = self.settings.channels[self._selected]
-        channel.volts_per_div = nearest(VOLTS_PER_DIV, read_value(text, "V"))
+        step = nearest(VOLTS_PER_DIV, volts)
+        self._tell_step(VOLTS, volts, step)
+        self.settings.channels[self._selected].volts_per_div = step
         self._changed()
+
+    def _tell_step(self, quantity: Quantity, wanted: float, step: float) -> None:
+        """Say so when a typed value is between two steps."""
+        if abs(step / wanted - 1) > 1e-6:
+            self._note(
+                f"Set to {quantity.text(step)}, the nearest step to {quantity.text(wanted)}."
+            )
 
     def _step_position(self, name: str, by: int) -> None:
         if name is None:
@@ -962,12 +1047,10 @@ class ScopeWindow:
         channel.position = round(_clamp(channel.position + by * 0.2, -limit, limit), 1)
         self._changed()
 
-    def _enter_position(self, text: str) -> None:
+    def _enter_position(self, divisions: float) -> None:
         if self._selected is None:
             return
-        limit = DIVISIONS_Y / 2
-        position = round(_clamp(read_value(text, ""), -limit, limit), 2)
-        self.settings.channels[self._selected].position = position
+        self.settings.channels[self._selected].position = round(divisions, 2)
         self._changed()
 
     def _centre_channel(self, name: str | None) -> None:
@@ -1075,10 +1158,8 @@ class ScopeWindow:
             text="\u25b6 Run" if not s.running else "\u25a0 Stop",
             bg="#2f8f5b" if not s.running else "#b8433a",
         )
-        w["time"].configure(text=si(s.time_per_div, "s"))
-        w["trigger_at"].configure(text=f"{round(s.trigger_at * 100)} %")
-        w["delay"].configure(text="0 s" if not s.delay else si(s.delay, "s"))
-        w["level"].configure(text=si(s.trigger_level, "V"))
+        for key in ("time", "delay", "level", "trigger_at"):
+            self._show_knob(key)
         for edge in ("rising", "falling"):
             chosen = (edge == "rising") == s.trigger_rising
             w[f"edge_{edge}"].configure(bg=BUTTON_ON if chosen else BUTTON)
@@ -1111,8 +1192,8 @@ class ScopeWindow:
                 text=f"{name}  \u00b7  {self._sources[name].describe()}{state}",
                 fg=self._colors[name],
             )
-            w["volts"].configure(text=f"{si(channel.volts_per_div, 'V')}/div")
-            w["position"].configure(text=f"{channel.position:+.1f} div")
+            self._show_knob("volts")
+            self._show_knob("position")
             for coupling in COUPLINGS:
                 chosen = channel.coupling == coupling
                 w[f"coupling_{coupling}"].configure(bg=BUTTON_ON if chosen else BUTTON)
@@ -1244,8 +1325,8 @@ class ScopeWindow:
         if self._window is None or time.monotonic() < self._note_until:
             return
         hit = self._dragging or self._hovering
-        text = HINT
-        if hit is not None:
+        text = self._prompt or HINT
+        if hit is not None and not self._prompt:
             kind, what = hit
             text = HINTS[kind].format(what + 1 if kind == "cursor" else what)
         self._hint.configure(text=text, fg=DIM)

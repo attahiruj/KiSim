@@ -25,6 +25,7 @@ LINE = round(0.254 * MM)  # the stroke width of KiCad's own LED body
 READOUT_SIZE = round(1.27 * MM)  # KiCad's default text size
 READOUT_GAP = round(0.635 * MM)  # between a readout and what it sits beside
 READOUT_COLOR = (0, 150, 255)  # reads on light and dark themes
+SPENT_COLOR = (150, 150, 150)  # a button that can go no further
 READOUT_KEY = "KiSim.Readout"  # marks KiSim's readout text, so the next one can replace it
 GLYPH_WIDTH = 0.8  # a generous average character width, in text sizes
 CONTROL_PREFIX = "KiSim.Control."  # names the fields that are an adjustable part's buttons
@@ -138,11 +139,18 @@ def parse_control(name: str) -> tuple[str, str] | None:
 
 
 def with_controls(
-    instance: sch.SchematicSymbolInstance, definition: sch.SchematicSymbol, setting: str
+    instance: sch.SchematicSymbolInstance,
+    definition: sch.SchematicSymbol,
+    setting: str,
+    room: int = 0,
+    ends: tuple[bool, bool] = (False, False),
 ) -> tuple[sch.SchematicSymbol, list[sch.SchematicField]]:
     """`definition` with boxes for − and + buttons, and the fields that are the buttons and the
     `setting` between them, beside the symbol where with_readout would put a readout: in a row,
     − on the left, above or below the symbol; in a column, + on top, to its left or right.
+
+    There is room for settings of `room` characters, so that the buttons stay under the pointer as
+    the setting changes. `ends` says whether it can go no lower and no higher: that button is grey.
 
     The buttons are fields so that a click can tell them apart from the symbol: KiCad selects a
     field on its own, and names it. Their names, from control_name(), say whose they are. The
@@ -158,7 +166,7 @@ def with_controls(
 
     matrix = _matrix(instance.transform)
     readouts = [_text_box(_unpack(c, sch.SchematicText), matrix) for c in kept if _is_readout(c)]
-    width = max(len(setting), SETTING_CHARS) * READOUT_SIZE * GLYPH_WIDTH
+    width = max(len(setting), room, SETTING_CHARS) * READOUT_SIZE * GLYPH_WIDTH
     pitch = BUTTON + READOUT_GAP  # from one button's centre to the setting's
     row = (width / 2 + pitch, BUTTON / 2)
     column = (max(width, BUTTON) / 2, BUTTON / 2 + pitch)
@@ -176,6 +184,11 @@ def with_controls(
         centres = {"minus": (cx - dx, cy), "setting": (cx, cy), "plus": (cx + dx, cy)}
 
     undo = (matrix[0], matrix[2], matrix[1], matrix[3])  # the transpose undoes a turn or mirror
+    colors = {
+        "minus": SPENT_COLOR if ends[0] else READOUT_COLOR,
+        "setting": READOUT_COLOR,
+        "plus": SPENT_COLOR if ends[1] else READOUT_COLOR,
+    }
     for role in ("minus", "plus"):
         x, y = centres[role]
         corners = [
@@ -183,12 +196,12 @@ def with_controls(
             for dx, dy in ((-1, -1), (1, 1))
         ]
         shape = base.GraphicShape()
-        _stroke(shape.attributes.stroke, LINE, READOUT_COLOR)
+        _stroke(shape.attributes.stroke, LINE, colors[role])
         shape.rectangle.top_left.x_nm = round(min(c[0] for c in corners))
         shape.rectangle.top_left.y_nm = round(min(c[1] for c in corners))
         shape.rectangle.bottom_right.x_nm = round(max(c[0] for c in corners))
         shape.rectangle.bottom_right.y_nm = round(max(c[1] for c in corners))
-        _fill(shape.attributes.fill, READOUT_COLOR, 0.15)
+        _fill(shape.attributes.fill, colors[role], 0.15)
         item = sch.SchematicGraphicShape()
         item.shape.CopyFrom(shape)
         marker = item.custom_properties.add()
@@ -216,7 +229,7 @@ def with_controls(
         attributes.visible = True
         # A field's angle turns with its symbol; a quarter turn makes it upright again
         attributes.angle.value_degrees = 90.0 if matrix[0] == 0 else 0.0
-        _set_color(attributes.color, READOUT_COLOR, 1.0)
+        _set_color(attributes.color, colors[role], 1.0)
         fields.append(field)
     return result, fields
 

@@ -238,6 +238,21 @@ def test_buttons_are_replaced_not_added_and_skip_their_own_fields_when_placed():
     assert list(instance.user_fields) == []
 
 
+def test_the_buttons_stay_put_as_the_setting_changes_and_are_grey_at_an_end():
+    def place(setting, ends):
+        instance = _instance(*RESISTOR, fields=[("R1", 0, -2.54)])
+        instance.id.value = "uuid-V1"
+        _, fields = symbols.with_controls(instance, instance.definition, setting, 9, ends)
+        colors = [round(f.text.attributes.color.r * 255) for f in fields]
+        return [_relative(instance, f) for f in fields], colors
+
+    short, colors = place("0 lx", (True, False))
+    grey, blue = symbols.SPENT_COLOR[0], symbols.READOUT_COLOR[0]
+    assert colors == [grey, blue, blue]
+    long, colors = place("100000 lx", (False, True))
+    assert short == long and colors == [blue, blue, grey]
+
+
 def test_control_names_round_trip_and_other_fields_are_not_controls():
     name = symbols.control_name("uuid-V1", "plus")
     assert symbols.parse_control(name) == ("uuid-V1", "plus")
