@@ -24,7 +24,7 @@ def _params(kind: Kind) -> dict:
     if isinstance(kind, Sensor | DcSource):
         return checks.example(kind, min(kind.stock))[1]
     return {
-        "color": "red", "vf": 2.0, "mode": "toggle", "ohms": 1.0, "volts": 1.0, "amps": 1.0,
+        "color": "red", "vf": 2.0, "latches": False, "ohms": 1.0, "volts": 1.0, "amps": 1.0,
         "position": 0.5, "zigzag": False, "step": 0.5,
     }  # fmt: skip
 
@@ -150,3 +150,12 @@ def test_a_symbol_kicad_names_after_its_own_copy_is_found_by_name():
     assert library.stock_symbol(":D_3") == "Device:D"  # also Simulation_SPICE:D
     assert library.stock_symbol(":Nothing_1") == ":Nothing_1"
     assert library.by_symbol("Other:R") is None  # another library's R is not Device's
+
+
+def test_a_push_button_springs_back_unless_it_latches():
+    from kisim.library.inputs.button import KIND
+
+    for mode in ("", "momentary", "toggle"):  # "toggle" is what KiSim 0.3.5 gave every button
+        assert KIND.springs_back(KIND.params(_part(KIND, {"KiSim.Mode": mode})))
+    latch = _part(KIND, {"KiSim.Mode": "latch"})
+    assert not KIND.springs_back(KIND.params(latch))

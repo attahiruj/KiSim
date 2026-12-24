@@ -113,6 +113,11 @@ class Kind:
         """The next state after a click."""
         return state
 
+    def springs_back(self, params: dict) -> bool:
+        """Whether the part goes back to its initial input by itself soon after a click, such as
+        a push button."""
+        return False
+
     def apply_input(self, name: str, state: Any, params: dict) -> list[str]:
         """ngspice commands that put `state` into the circuit."""
         return []

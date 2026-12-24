@@ -106,7 +106,16 @@ def _select(monkeypatch, name) -> None:
     monkeypatch.setattr(link, "name_of", lambda i: i.id.value if hasattr(i, "id") else i)
 
 
+def _latching(monkeypatch) -> None:
+    """Have the sheet's push button, SW1, stay down until clicked again, as a switch does."""
+    from kisim.library.inputs.button import Button
+
+    monkeypatch.setattr(Button, "springs_back", lambda self, params: False)
+
+
 class _NoTaps:
+    sees = True  # the mouse, that is
+    held = False
     """No taps beyond the clicks KiCad reports, whatever the real mouse does meanwhile."""
 
     over = False
@@ -210,6 +219,7 @@ def test_a_sources_buttons_step_its_voltage_and_clicking_its_body_does_not(kicad
     monkeypatch.setattr(schematic, "clear_selection", lambda: None)  # not in headless mode
     monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
     app = App(schematic)
+    monkeypatch.setattr(_NoTaps, "sees", False)  # so every click comes from KiCad
     v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
     start = app._inputs[v1]
     app._view.start(app._parts)
@@ -234,6 +244,7 @@ def test_a_sources_buttons_step_its_voltage_and_clicking_its_body_does_not(kicad
 
 
 def test_quick_clicks_on_parts_count_and_never_reach_kicad(kicad, monkeypatch):
+    _latching(monkeypatch)
     import time
 
     schematic = kicad.get_schematic()
@@ -286,6 +297,7 @@ def test_quick_clicks_on_parts_count_and_never_reach_kicad(kicad, monkeypatch):
 
 def test_a_part_can_be_clicked_again_after_its_menu_was_closed(kicad, monkeypatch):
     """KiCad keeps a right-clicked part selected once its menu closes."""
+    _latching(monkeypatch)
     from kisim.session import app as app_module
 
     schematic = kicad.get_schematic()
@@ -440,3 +452,60 @@ def test_it_says_so_while_kicad_has_a_window_open(kicad, monkeypatch):
     assert app._message(paused=False) == module.BUSY
     app._patiently(lambda: None, tries=1)
     assert app._message(paused=False) != module.BUSY
+
+
+def test_a_push_button_comes_up_by_itself(kicad, monkeypatch):
+    from types import SimpleNamespace
+
+    from kisim.session import app as module
+
+    schematic = kicad.get_schematic()
+    monkeypatch.setattr(schematic, "clear_selection", lambda: None)
+    monkeypatch.setattr(module, "Taps", _NoTaps)
+    clock = [1000.0]
+    app = App(schematic)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    sw1 = next(s for s in schematic.get_symbols() if s.reference == "SW1").id.value
+    app._saved_at = app._file.stat().st_mtime_ns
+    app._view.start(app._parts)
+    clicked = [sw1]
+    _select(monkeypatch, lambda _s: clicked.pop() if clicked else None)
+
+    def after(seconds):
+        clock[0] += seconds
+        app._tick()
+        assert app._view._shown[sw1]["look"] is app._inputs[sw1]  # and it shows
+        return app._inputs[sw1]
+
+    try:
+        assert after(0) is True
+        assert after(module.PRESSED / 2) is True
+        assert after(module.PRESSED) is False
+        app._taps.over = True
+        assert after(1) is False and not app._presses
+
+        clicked.append(sw1)
+        assert after(0) is True
+        app._taps.taps = 2  # two more taps: it goes down for each
+        downs, was = 1, True
+        for _ in range(100):
+            now = after(0.02)
+            downs += now and not was
+            was = now
+        assert downs == 3 and was is False
+
+        app._taps.taps, app._taps.held = 1, True  # held down on a further tap
+        assert after(0) is True and after(5) is True
+        app._taps.held = False
+        assert after(0) is False
+        app._taps.over = True
+        after(1)
+
+        app._toggle_pause()
+        clicked.append(sw1)
+        assert after(0) is True and after(5) is True  # until the circuit has seen it
+        app._toggle_pause()
+        assert after(0.1) is True and after(module.PRESSED) is False
+    finally:
+        app._view.stop()
+        app._write_state(running=False)

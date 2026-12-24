@@ -53,7 +53,8 @@ MEASURE_INTERVAL = 0.25  # seconds between updates of the measurements
 TOOLTIP_MS = 500  # how long the pointer rests on a control before its tooltip shows
 LEVEL_LINE_SECONDS = 1.5  # how long the trigger level's line stays after a change
 NOTE_SECONDS = 4.0  # how long a note under the screen stays
-DEFAULT_SIZE = (1180, 780)
+MARGIN = (24, 72)  # pixels a new window keeps from the screen's right and lower edges
+DEFAULT_SIZE = (900, 620)  # at most; the controls may need more height
 
 BACKGROUND = "#1e2226"
 PANEL = "#272c31"
@@ -230,6 +231,12 @@ class ScopeWindow:
         self._colors = {name: PALETTE[i % len(PALETTE)] for i, name in enumerate(self._sources)}
         self._colors[MATH] = MATH_COLOR
         self._selected = next(iter(self._sources), None)
+        # Channels nobody has set yet, with the scale they have been given: see _fit_new()
+        self._new = {
+            name: settings.channels[name].volts_per_div
+            for name in self._sources
+            if name not in settings.channels
+        }
         self._probes = probes
         self._record, self._clock, self._status = record, clock, status
         self._on_change = on_change
@@ -241,6 +248,7 @@ class ScopeWindow:
         self._panning: tuple[int, int] | None = None  # where the last drag event was
         self._pending = None  # the Tk timer that will pass a change on
         self._pointer: tuple[int, int] | None = None
+        self._pinned = True  # above other windows; Tk cannot tell until the window shows
         self._size = (1, 1)
         self._traces: dict[str, int] = {}
         self._widgets: dict[str, object] = {}
@@ -318,11 +326,33 @@ class ScopeWindow:
             self._hold()  # a single shot has triggered
             frame = self.display.frame
             self._refresh_controls()
+        self._fit_new(frame)
         self._draw(frame, span)
         if now - self._last_measure >= MEASURE_INTERVAL:
             self._last_measure = now
             self._measure(frame)
         self._show_status(frame)
+
+    def _fit_new(self, frame: Frame | None) -> None:
+        """Give channels larger scales until their traces fit the screen, as long as the user has
+        not set them: a trace that starts off the screen looks like no trace at all."""
+        changed = False
+        for name, given in list(self._new.items()):
+            channel = self.settings.channels[name]
+            if (channel.volts_per_div, channel.position) != (given, 0.0):
+                del self._new[name]  # the user's own from now on
+                continue
+            values = frame.shown.get(name) if frame else None
+            if not values:
+                continue
+            highest = max(max(values), -min(values))
+            if highest > given * DIVISIONS_Y / 2:
+                fitting = analysis.step_up(VOLTS_PER_DIV, highest / (DIVISIONS_Y / 2 - 0.5))
+                if fitting != given:
+                    self._new[name] = channel.volts_per_div = fitting
+                    changed = True
+        if changed:
+            self._refresh_controls()
 
     # --- Building the window
 
@@ -385,7 +415,7 @@ class ScopeWindow:
         window.update_idletasks()
         top_height = top.winfo_reqheight()
         controls_height = controls.winfo_reqheight() + 16
-        width = max(default[0], controls.winfo_reqwidth() + round(720 * self._scale))
+        width = max(default[0], controls.winfo_reqwidth() + round(560 * self._scale))
         height = max(default[1], top_height + controls_height)
         width = min(width, round(window.winfo_screenwidth() * 0.9))
         height = min(height, round(window.winfo_screenheight() * 0.9))
@@ -393,7 +423,10 @@ class ScopeWindow:
             controls.winfo_reqwidth() + round(400 * self._scale), top_height + controls_height
         )
         if not self.settings.geometry:
-            window.geometry(f"{width}x{height}")
+            # In the lower right corner, where it covers the least of the schematic
+            x = max(window.winfo_vrootwidth() - width - MARGIN[0], 0)
+            y = max(window.winfo_vrootheight() - height - MARGIN[1], 0)
+            window.geometry(f"{width}x{height}+{x}+{y}")
         canvas.focus_set()
 
     def _button(self, parent, text, command, width=None, tip=None, **options):
@@ -429,8 +462,8 @@ class ScopeWindow:
         return frame
 
     def _stepper(self, parent, key: str, on_step, tip: str):
-        """The control for what _knob(key) gives: its number and unit between - and + buttons. The mouse
-        wheel over it steps it too, and a click on the number lets it be typed."""
+        """The control for what _knob(key) gives: its number and unit between - and + buttons. The
+        mouse wheel over it steps it too, and a click on the number lets it be typed."""
         tk = self._tk
         row = tk.Frame(parent, bg=PANEL)
         self._button(row, "\u2212", lambda: on_step(-1), width=2, tip="Step down").pack(side="left")
@@ -445,9 +478,10 @@ class ScopeWindow:
             widget.bind("<Button-4>", lambda _: on_step(1))
             widget.bind("<Button-5>", lambda _: on_step(-1))
             widget.bind("<MouseWheel>", lambda e: on_step(1 if e.delta > 0 else -1))
+        about = f"{tip}\n\nClick to type a number. The wheel steps it."
         for widget in (cell, number, unit):
             widget.bind("<Button-1>", lambda _: self._edit(key))
-            _Tooltip(tk, widget, f"{tip}\n\nClick to type a number. The wheel steps it.")
+            _Tooltip(tk, widget, lambda: "" if self._finish_edit else about)  # not over the typing
         self._widgets[key], self._widgets[f"{key}_unit"] = number, unit
         return row
 
@@ -1113,8 +1147,8 @@ class ScopeWindow:
         self._set(cursors=not self.settings.cursors)
 
     def _toggle_pin(self) -> None:
-        on = not bool(self._window.attributes("-topmost"))
-        self._window.attributes("-topmost", on)
+        self._pinned = not self._pinned
+        self._window.attributes("-topmost", self._pinned)
         self._refresh_controls()
 
     def _autoset(self) -> None:
@@ -1209,8 +1243,7 @@ class ScopeWindow:
         w["xy"].configure(bg=BUTTON_ON if s.xy else BUTTON, fg=TEXT if paired else DIM)
         w["cursors"].configure(bg=BUTTON_ON if s.cursors else BUTTON)
         w["help"].configure(bg=BUTTON_ON if self._help is not None else BUTTON)
-        pinned = bool(self._window.attributes("-topmost"))
-        w["pin"].configure(bg=BUTTON_ON if pinned else BUTTON)
+        w["pin"].configure(bg=BUTTON_ON if self._pinned else BUTTON)
 
     # --- Keys
 

@@ -60,13 +60,14 @@ class View:
         self._second = None  # the second commit, if KiCad was too busy to drop it at once
         self._touched: list[str] = []  # UUIDs of other symbols changed in the commit, by lock()
         self._locked: set[str] = set()
+        self._ahead: dict[str, SchematicSymbolInstance] = {}  # see expect_click()
         self._bare: list[SchematicSymbolInstance] = []  # as they were, while shield() bares them
 
     def start(self, initial: dict[str, dict] | None = None) -> None:
         """Clean up after an earlier run if needed, then swap in KiSim's drawings."""
         drop_leftover_commit(self._schematic)
         self._second = None
-        self._bare = []
+        self._ahead, self._bare = {}, []
         self._touched, self._locked = [], set()
         self._shown = {}
         initial = initial or {}
@@ -108,10 +109,18 @@ class View:
             self._schematic.update_items(symbols_as_they_are)
         self._drop_second()
 
+    def expect_click(self) -> None:
+        """The mouse button went down: fetch what shield() needs, so that a click on one of
+        KiSim's buttons has less to wait for once the mouse button is up."""
+        adjustable = [u for u in self._shown if self._components[u].kind.adjustable]
+        found = self._fetch(adjustable) if adjustable and not self._bare else []
+        self._ahead = {symbol.id.value: symbol for symbol in found}
+
     def shield(self, uuid: str) -> None:
         """Keep showing the part's buttons, but let no click reach them, until unshield()."""
         self._finish_shield()
-        dressed = self._fetch([uuid])
+        ahead, self._ahead = self._ahead, {}
+        dressed = [ahead[uuid]] if uuid in ahead else self._fetch([uuid])
         if not dressed or uuid not in self._originals:
             return
         # A second click may be a tenth of a second away, so nothing more comes before the update
@@ -188,6 +197,7 @@ class View:
             return
         self._schematic.update_items(items)
         self._shown[uuid] = wanted
+        self._ahead.pop(uuid, None)  # that was how it looked before
 
     def stop(self) -> None:
         """Restore the schematic, keeping anything the user did to the symbols. If KiCad is busy

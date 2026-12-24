@@ -102,3 +102,10 @@ def test_numbers_are_shown_and_read_in_the_same_unit():
 
 def test_a_limit_is_a_round_number():
     assert [round_above(v) for v in (15, 27, 5, 0.003, 690)] == [20, 50, 5, 0.005, 1000]
+
+
+def test_limits_far_apart_each_get_their_own_unit():
+    from kisim.ui.scope import DELAY, TIME
+
+    assert TIME.limits("ms") == "100 ns to 1 s"
+    assert "ms" in DELAY.limits("ms")

@@ -856,7 +856,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "KiSim example: the first steps, with a push button and an LED\n\nV1 drives the LED D1 with 5 V, through the resistor R1 and the push button SW1.\n\n1. Press Start / Stop in the toolbar. KiSim's window appears.\n2. Click SW1: it closes, and D1 lights. Click it again, and D1 goes out.\n3. Click a wire or a part to read its voltage and current in KiSim's window.\n4. Click V1's - and + buttons to change its voltage; double-click the value to type one.\n5. Click the red square in KiSim's window to stop. The sheet goes back to how it was.\n\nThen change R1 to 1k and start again: D1 glows dimmer."
+	(text "KiSim example: the first steps, with a push button and an LED\n\nV1 drives the LED D1 with 5 V, through the resistor R1 and the push button SW1.\n\n1. Press Start / Stop in the toolbar. KiSim's window appears.\n2. Click SW1: D1 lights until the button comes back up. To hold it down, click it and\n   press again at once, keeping the mouse button down.\n3. Click a wire or a part to read its voltage and current in KiSim's window.\n4. Click V1's - and + buttons to change its voltage; double-click the value to type one.\n5. Click the red square in KiSim's window to stop. The sheet goes back to how it was.\n\nThen change R1 to 1k and start again: D1 glows dimmer."
 		(exclude_from_sim no)
 		(at 16.51 182.88 0)
 		(effects

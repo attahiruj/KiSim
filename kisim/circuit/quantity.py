@@ -49,9 +49,13 @@ class Quantity:
         return f"{value / self._scale(unit):.6g}"
 
     def limits(self, unit: str | None = None) -> str:
-        """The limits in words, such as "0 to 20 V", in `unit` or else in what suits them."""
+        """The limits in words, such as "0 to 20 V", in `unit` or else in what suits them.
+        Each gets its own if they are too far apart for one, such as "100 ns to 1 s"."""
         if unit is None:
             unit = self.shown(self.high or self.low)[1]
+        sizes = [abs(end) / self._scale(unit) for end in (self.low, self.high)]
+        if self.prefixed and any(size and not 0.001 <= size < 10_000 for size in sizes):
+            return f"{self.text(self.low)} to {self.text(self.high)}"
         return f"{self.number(self.low, unit)} to {self.number(self.high, unit)} {unit}".strip()
 
     def read(self, text: str, unit: str | None = None) -> float:

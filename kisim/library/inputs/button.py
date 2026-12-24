@@ -1,9 +1,10 @@
-"""A push button. Each click during a run presses or releases it."""
+"""A push button. A click during a run presses it, and it comes back up by itself, unless its
+KiSim.Mode is "latch": then it stays down until the next click."""
 
 from __future__ import annotations
 
 from kisim.circuit.errors import ModelError
-from kisim.library.kind import Kind, field
+from kisim.library.kind import Kind
 from kisim.library.sketch import Circle, Line
 
 PRESSED_OHMS = 0.01
@@ -17,12 +18,17 @@ class Button(Kind):
     body_mm = 2.54  # the stock Switch:SW_Push contacts' outer edges
 
     def stock_fields(self, value, sim_params, symbol=""):
-        return {"KiSim.Role": self.role, "KiSim.Mode": "toggle"}
+        return {"KiSim.Role": self.role}
 
     def params(self, part):
-        if field(part, "KiSim.Mode") != "toggle":
-            raise ModelError("KiSim.Mode must be 'toggle'")
-        return {"mode": "toggle"}
+        mode = part.fields.get("KiSim.Mode", "").strip().lower()
+        # KiSim up to 0.3.5 gave every button "toggle", so that says nothing about this one
+        if mode not in ("", "momentary", "toggle", "latch"):
+            raise ModelError("KiSim.Mode must be 'momentary' or 'latch'")
+        return {"latches": mode == "latch"}
+
+    def springs_back(self, params):
+        return not params["latches"]
 
     def spice(self, name, nodes, params):
         plus, minus = nodes

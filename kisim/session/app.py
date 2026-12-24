@@ -42,6 +42,9 @@ STEPS_PER_SCREEN = 500  # at least, across a scope's screen
 # and ngspice takes smaller ones by itself where a signal bends
 STEPS_WITH_CHIPS = 200
 SHORTEST_HISTORY = 0.01  # seconds of recording kept at least
+PRESSED = 0.4  # seconds a clicked push button stays down
+SHORT_PRESS = 0.1  # the same, when it is to be pressed again
+BETWEEN_PRESSES = 0.08  # seconds it is up in between
 READY = "Ready: press \u25b6 to start"  # shown while a run started paused waits
 PAUSED = "Paused: press \u25b6 to go on"
 BUSY = "KiCad has a window open.\nClose it to use the parts again."
@@ -111,10 +114,13 @@ class App:
         self._restarting = False  # the panel's Restart was clicked
         self._ready = False  # started paused, and not yet played
         self._mouse = Mouse()
+        self._pressed = False  # whether its left button was down at the last look
         self._taps: Taps | None = None  # while a part or one of its buttons is being tapped
         self._busy_since: float | None = None  # when KiCad began to refuse, if it does
         # That part's UUID, and what of it: BODY, or -1 or 1 for a button, or 0 for its value
         self._tapped: tuple[str, int | str] | None = None
+        self._presses: dict[str, _Press] = {}  # push buttons that are down, or about to be
+        self._acted = False  # whether the click that began the taps has had its effect
         self._right_until = 0.0
         self._left_alone: str | None = None  # selected by a right click, for KiCad's menu
         self._right_at = (0, 0)  # where on the screen that was
@@ -198,6 +204,7 @@ class App:
             self._solve()
         if self._taps is not None:
             self._follow_taps()
+        self._follow_presses()
         picked = link.selection(self._schematic)
         clicked = link.name_of(picked)
         if clicked in self._components or clicked in self._nets:
@@ -209,26 +216,34 @@ class App:
         elif clicked is not None:
             clicked = self._after_menu(clicked)
         body = clicked in self._components and clicked != self._left_alone
+        control = self._view.control(clicked)
         if body:
+            new = self._count_taps(clicked, BODY)
             # Lock it before all else: a second click a tenth of a second later must not open its
             # Properties. Then clear the selection, so that clicking it again registers
             self._view.lock(clicked, picked)
             self._schematic.clear_selection()
-            self._protect(clicked, BODY)
-        if body and clicked in self._scopes:
-            self._scopes[clicked].show()
-        if body:
-            self._programs.show(clicked)
-        control = self._view.control(clicked)
-        if control is not None:
+            if new:
+                self._acted = True
+                if clicked in self._scopes:
+                    self._scopes[clicked].show()
+                self._programs.show(clicked)
+                if self._takes_clicks(clicked):
+                    self._click(clicked)
+        elif control is not None:
             # One of an adjustable part's buttons, or its setting, which probes it
             uuid, steps = control
-            self._schematic.clear_selection()  # so that clicking it again registers
-            self._protect(uuid, steps)
+            new = self._count_taps(uuid, steps)
+            self._schematic.clear_selection()
             self._probed = uuid
-            self._adjust(uuid, steps)
-        elif body and self._takes_clicks(clicked):
-            self._click(clicked)
+            try:
+                self._view.shield(uuid)
+            except ApiError as error:
+                if not link.is_busy(error):
+                    raise  # else the step still counts; the next show() finishes the shield
+            if new:
+                self._acted = True
+                self._adjust(uuid, steps)
         elif self._circuit.timed and not paused and not self._failure:
             self._solve()  # values change by themselves over time
         if self._circuit.timed:
@@ -258,21 +273,27 @@ class App:
         self._schematic.clear_selection()
         return None
 
-    def _protect(self, uuid: str, what: int | str) -> None:
-        """A part or one of its buttons was clicked: count further taps here. KiCad must not
-        get them, as it would open an editor: the part is locked already, and its buttons are
-        made unclickable now."""
-        if what != BODY:
-            self._view.shield(uuid)
-        before, self._tapped = self._tapped, (uuid, what)
-        if self._taps is not None:
-            self._taps.close()
+    def _count_taps(self, uuid: str, what: int | str) -> bool:
+        """KiCad reported a click on a part or one of its buttons. Count further taps here from
+        now on, as KiCad must not get them: it would open an editor. Returns whether this click
+        is a new one, rather than a tap that is counted already."""
+        before = self._tapped
+        if self._taps is not None and before == (uuid, what):
+            if self._taps.sees and self._acted:
+                return False
+            if not self._acted:
+                return True  # KiCad was too busy to finish with it at the last tick
+        # First of all, as the second tap may be on its way
+        taps, self._taps, self._tapped = self._taps, Taps(), (uuid, what)
+        self._acted = False
+        if taps is not None:
+            taps.close()
             if (before[0], before[1] == BODY) != (uuid, what == BODY):
                 self._release(*before)
-        self._taps = Taps()
         if self._entry is not None:
             self._entry.close()
             self._entry = None
+        return True
 
     def _release(self, uuid: str, what: int | str) -> None:
         """Let KiCad have clicks on a part or its buttons again."""
@@ -286,9 +307,43 @@ class App:
 
     def _click(self, uuid: str, times: int = 1) -> None:
         """Click a part, such as a switch, as many `times`."""
+        if self._components[uuid].kind.springs_back(self._components[uuid].params):
+            press = self._presses.setdefault(uuid, _Press())
+            press.waiting += times
+            if press.down:
+                press.until = min(press.until, time.monotonic() + SHORT_PRESS)
+            self._follow_presses()
+            return
         for _ in range(times):
             self._inputs[uuid] = self._components[uuid].kind.click(self._inputs[uuid])
         self._changed(uuid)
+
+    def _follow_presses(self) -> None:
+        """Press push buttons that were clicked, and let them come up again: after PRESSED, or
+        once the mouse button does if it is held down after a first click. While paused they stay
+        down, so that the circuit sees the press once it goes on."""
+        now, paused = time.monotonic(), self._paused
+        for uuid, press in list(self._presses.items()):
+            if press.down and paused:
+                press.until = now + PRESSED
+            held = self._tapped == (uuid, BODY) and self._taps is not None and self._taps.held
+            if now < press.until or (press.down and held and not press.waiting):
+                continue
+            component = self._components[uuid]
+            up = component.kind.initial_input(component.params)
+            if press.down:
+                press.down, press.until = False, now + BETWEEN_PRESSES
+                self._inputs[uuid] = up
+            elif press.waiting:
+                press.waiting -= 1
+                press.down = True
+                press.until = now + (SHORT_PRESS if press.waiting else PRESSED)
+                self._inputs[uuid] = component.kind.click(up)
+            else:
+                del self._presses[uuid]
+                continue
+            self._redrawn_at = 0.0  # show it at the end of this tick
+            self._changed(uuid)
 
     def _follow_taps(self) -> None:
         """Do what is being tapped once more for each further tap: click the part, or step its
@@ -343,7 +398,11 @@ class App:
             state = self._mouse.read()
             if state is not None and self._mouse.right:
                 self._right_until, self._right_at = now + RIGHT_CLICK, state[:2]
-            if state is not None and state[2]:
+            if state is not None and state[2] and not self._pressed:
+                with contextlib.suppress(ApiError, ConnectionError):
+                    self._view.expect_click()
+            self._pressed = state is not None and state[2]
+            if self._pressed:
                 if self._left_alone is not None:
                     apart = max(abs(a - b) for a, b in zip(state[:2], self._right_at))
                     self._left_since = (now, apart <= NEAR)
@@ -379,6 +438,7 @@ class App:
         if self._ready and self._circuit.timed:
             self._engine.pause()
         self._inputs = initial_inputs(self._circuit.components)
+        self._presses = {}
         self._failure = ""
         self._solve()
         for uuid, values in self._parts.items():
@@ -599,6 +659,15 @@ class App:
                 if time.monotonic() - silent_since > GIVE_UP_AFTER:
                     raise
             time.sleep(TICK)
+
+
+@dataclasses.dataclass
+class _Press:
+    """A push button being pressed: see App._follow_presses()."""
+
+    down: bool = False
+    until: float = 0.0  # when it is to come up, or may go down again
+    waiting: int = 0  # presses still to come
 
 
 def _with_fields(parts, additions: dict[str, dict[str, str]]):

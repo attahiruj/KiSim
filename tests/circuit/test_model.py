@@ -10,7 +10,7 @@ from kisim.circuit import model
 
 @pytest.mark.parametrize(
     "reference, field",
-    [("V1", "Role"), ("V1", "V"), ("D1", "Vf"), ("D1", "Color"), ("SW1", "Mode")],
+    [("V1", "Role"), ("V1", "V"), ("D1", "Vf"), ("D1", "Color")],
 )
 def test_missing_field(reference, field):
     parts = circuit_parts()

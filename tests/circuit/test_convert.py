@@ -30,7 +30,7 @@ def test_stock_parts_get_fields_and_one_gets_the_version():
     assert added["u-D1"]["KiSim.Color"] == "red" and added["u-D1"]["KiSim.Vf"] == "2.0"
     assert added["u-D2"]["KiSim.Color"] == "green" and added["u-D2"]["KiSim.Vf"] == "2.2"
     assert added["u-R1"] == {"KiSim.Role": "resistor"}
-    assert added["u-SW1"]["KiSim.Mode"] == "toggle"
+    assert added["u-SW1"]["KiSim.Role"] == "button"
     assert added["u-V1"]["KiSim.V"] == "9"
     assert "u-#PWR01" not in added
     assert sum("KiSim.Version" in fields for fields in added.values()) == 1

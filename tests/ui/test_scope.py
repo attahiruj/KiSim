@@ -189,7 +189,7 @@ def test_fields_hold_a_number_with_its_unit_beside_them(scope):
     scope._edit("time")
     assert _field(scope, "time").get() == "2"
     assert scope._widgets["time_unit"].cget("text") == "ms"
-    assert "from 0.0001 to 1000 ms" in scope._hint.cget("text")
+    assert "from 100 ns to 1 s" in scope._hint.cget("text")
     scope._end_edit()
     assert _field(scope, "time") is None and scope.settings.time_per_div == 2e-3
     assert _type(scope, "time", "5") is None
@@ -242,3 +242,36 @@ def test_typed_values_and_keys_change_the_settings(scope):
     assert not scope.settings.channels["B"].shown
     scope._key(Key("space"))
     assert not scope.settings.running
+
+
+def test_a_channel_nobody_has_set_grows_its_scale_until_the_trace_fits(scope):
+    def show(volts):
+        record = Record(
+            array("d", (i * 1e-6 for i in range(50_001))),
+            {n: array("d", [volts] * 50_001) for n in ("IN", "OUT")},
+        )
+        scope._record, scope._drawn_at = lambda _since: record, None
+        scope._last_draw = 0.0
+        scope.update(2000.0)
+        return scope.settings.channels["A"].volts_per_div
+
+    assert show(3.0) == 1.0
+    assert show(5.0) == 2.0
+    assert show(-12.0) == 5.0
+    assert show(1.0) == 5.0  # never smaller by itself, so that a varying trace stays put
+    scope._step_volts("A", -1)
+    assert show(12.0) == 2.0  # set by hand: left alone
+    assert scope.settings.channels["B"].volts_per_div == 5.0
+
+
+def test_a_saved_scale_is_left_alone(scope):
+    from kisim.scope.settings import Channel
+    from kisim.ui.scope import ScopeWindow
+
+    settings = Settings()
+    settings.channels["A"] = Channel(volts_per_div=1.0)
+    other = ScopeWindow(
+        None, "test", {"A": "IN", "B": "OUT"}, settings, record=None, clock=None, status=None,
+        on_change=lambda _s: None,
+    )  # fmt: skip
+    assert list(other._new) == ["B"]

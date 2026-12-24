@@ -304,7 +304,7 @@ EXAMPLES = [
         "- Click RV1's + to turn it a tenth at a time: past halfway, Q1 lights the lamp LP1,\n"
         "  brighter at each click. R2 keeps Q1's gate between 0 and 2.8 V.\n"
         "- Click SW3 to send current to the red LED D2 or the green D1.\n"
-        "- Click SW4 to sound the buzzer BZ1, and again to stop it.\n"
+        "- Click SW4 to sound the buzzer BZ1. To hold it, click, then press again and hold.\n"
         "- The zener D3 holds TP1 at 5.1 V.\n"
         "- I1, on its own, pushes 1 mA through R5, so TP2 reads 2.2 V. Step it with I1's - and +.\n"
         "Click any part or wire to read its voltage and current in KiSim's window.",
@@ -419,9 +419,8 @@ EXAMPLES = [
         "- The thermistor TH1 falls as it warms: TP1 is at 2.5 V at 25 \u00b0C, and lower above.\n"
         "- The DHT11, U2, answers in bits on its DATA wire, on the scope's input A. A chip asks\n"
         "  by holding the wire low; here SW1 does. In the scope, press Autoset, click the\n"
-        "  trigger's Level and type 2.5, then press Single. Click SW1, and after a moment click it\n"
-        "  again: 40 bits follow. Click U2 to choose whether its buttons change the temperature\n"
-        "  or the humidity.",
+        "  trigger's Level and type 2.5, then press Single. Click SW1: once it is back up, 40 bits\n"
+        "  follow. Click U2 to choose whether its buttons change the temperature or the humidity.",
         [
             P(
                 "Simulation_SPICE:VDC",
@@ -503,7 +502,7 @@ EXAMPLES = [
         "Press Start, then:\n"
         "- Click - on the photoresistor R2 to make it darker: D1 lights, brighter at each click.\n"
         "- The scope shows how: TP1 is the pin's PWM, wider the darker it is. TP2 is the sensor.\n"
-        "- Click SW1 to press the button, and again to let go: the light goes off, or on again.\n"
+        "- Click SW1, the button: the light goes off. Click it again, and the light is back on.\n"
         "- Click U1 for its window: its serial port reports twice a second. Type - and press\n"
         "  Enter for off, + for on. Load program... runs another .hex, .elf or .bin file.\n"
         "\n"

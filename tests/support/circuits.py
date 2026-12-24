@@ -35,7 +35,7 @@ def circuit_parts(r1="330"):
         "SW1": part(
             "SW1",
             "SW_Push",
-            {"Role": "button", "Mode": "toggle"},
+            {"Role": "button"},
             ("1", "1", "B"),
             ("2", "2", "GND"),
         ),

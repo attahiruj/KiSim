@@ -2,7 +2,8 @@
 
 KiCad turns two quick clicks into a double click, which it does not tell plugins about: it opens
 an editor instead. So once a part or a button KiSim drew has been clicked, KiSim makes it
-unclickable for KiCad (see View.lock and View.shield) and counts further presses here, until they stop or the pointer leaves.
+unclickable for KiCad (see View.lock and View.shield) and counts further presses here, until they
+stop or the pointer leaves.
 
 Only the pointer's place and its buttons are read, and only on X11, which KiCad uses on Linux
 under Wayland too. Elsewhere the mouse cannot be read: taps while the button is shielded are then
@@ -64,6 +65,7 @@ class Counter:
 
     def __init__(self, first: State | None, now: float):
         self._at = first[:2] if first else None
+        self.sees = first is not None
         # KiCad reports a click once the button is up, so a button that is down is a new press
         self._down = False
         self._last = now
@@ -71,6 +73,10 @@ class Counter:
         self.over = False
         if first:
             self.see(first, now)
+
+    @property
+    def held(self) -> bool:
+        return self._down and not self.over
 
     def see(self, state: State | None, now: float) -> None:
         if state is not None and self._at is not None:
@@ -120,6 +126,18 @@ class Taps:
             count = self._counter.count if self._counter else 0
             new, self._taken = count - self._taken, count
             return new
+
+    @property
+    def held(self) -> bool:
+        """Whether the mouse button is down on what is being tapped, since a further tap."""
+        with self._lock:
+            return self._counter is not None and self._counter.held
+
+    @property
+    def sees(self) -> bool:
+        """Whether the mouse can be read, so that taps are counted here at all."""
+        with self._lock:
+            return self._counter is not None and self._counter.sees
 
     @property
     def over(self) -> bool:
