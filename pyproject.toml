@@ -36,6 +36,10 @@ kisim = "kisim.cli:main"
 [tool.hatch.version]
 path = "kisim/__init__.py"
 
+# Made by native/build.py, and not in git
+[tool.hatch.build]
+artifacts = ["kisim/compiled/*"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["kisim"]
 
@@ -50,6 +54,7 @@ packages = ["kisim"]
 [tool.hatch.build.targets.sdist]
 include = [
     "/kisim",
+    "/native",
     "/actions",
     "/resources",
     "/plugin.json",

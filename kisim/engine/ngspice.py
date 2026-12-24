@@ -16,8 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from kisim import native
 from kisim.circuit.model import Circuit, Component
-from kisim.engine import native
 
 SETTLE_LIMIT = 20  # solves per step while parts such as fuses change by themselves
 

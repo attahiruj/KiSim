@@ -25,3 +25,7 @@ notes/
 # Editors
 .vscode/
 .idea/
+
+# Compiled code, made by native/build.py
+kisim/compiled/
+native/build/

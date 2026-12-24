@@ -1,11 +1,14 @@
-/* The parts of co-simulation that ngspice calls most. See kisim/engine/native.py. */
+/* The parts of co-simulation that ngspice calls most. See kisim/engine/ngspice.py. */
 #include <stdlib.h>
 
-#ifdef _WIN32
-#define EXPORT __declspec(dllexport)
-#else
-#define EXPORT __attribute__((visibility("default")))
-#endif
+#include "kisim.h"
+
+/* Raise with every change to what Python calls, in kisim/native.py too */
+#define VERSION 1
+
+EXPORT int kisim_version(void) {
+    return VERSION;
+}
 
 /* Given the time and the next step's length, returns the length to take instead */
 typedef double (*step_listener)(double time, double step);

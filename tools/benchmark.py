@@ -3,7 +3,7 @@
     .venv/bin/python tools/benchmark.py
 
 Eight pins each drive 100 kohm and 10 pF, all changing together. KiSim's compiled code (see
-kisim/engine/native.py) makes a large difference; set KISIM_NATIVE to try it.
+kisim/native.py) makes a large difference; set KISIM_NATIVE to try it.
 """
 
 import math
@@ -16,9 +16,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from support.circuits import part
 
-from kisim import library
+from kisim import library, native
 from kisim.circuit import model
-from kisim.engine import native
 from kisim.engine.transient import TransientEngine
 from kisim.library.chip import Chip
 from kisim.logic.model import Model

@@ -1,0 +1,359 @@
+Drive pins in every PWM mode, as the datasheets describe.
+
+simavr did not drive pins in the phase correct modes, which Arduino's analogWrite uses on most
+pins, ran those modes twice too fast, ignored OCRnA as the TOP of fast PWM, and took up new duty
+cycles in the middle of a period. native/build.py applies this.
+
+diff --git a/simavr/sim/avr_timer.c b/simavr/sim/avr_timer.c
+index ea35dd5..358f9c0 100644
+--- a/simavr/sim/avr_timer.c
++++ b/simavr/sim/avr_timer.c
+@@ -70,6 +70,160 @@ _timer_get_icr(
+ 	return p->io.avr->data[p->r_icr] |
+ 				(p->r_tcnth ? (p->io.avr->data[p->r_icrh] << 8) : 0);
+ }
++/*
++ * PWM. A period starts at BOTTOM, where the compare registers and TOP are taken up, as the
++ * hardware buffers them. Fast PWM counts 0..TOP; the phase correct modes count up to TOP and
++ * back down, so each compare register below TOP matches twice.
++ */
++static inline int
++avr_pwm_dual(
++		avr_timer_t * p)
++{
++	return p->wgm_op_mode_kind != avr_timer_wgm_fast_pwm;
++}
++
++// what a comparator does to its pin: the level while counting below it, or beyond it
++static void
++avr_pwm_pin(
++		avr_timer_t * p,
++		int compi,
++		int below)
++{
++	avr_timer_comp_t * comp = &p->comp[compi];
++	uint8_t com = avr_regbit_get(p->io.avr, comp->com);
++	uint32_t flags = comp->com_pin.reg ? AVR_IOPORT_OUTPUT : 0;
++
++	if (com == avr_timer_com_clear || com == avr_timer_com_set)
++		avr_raise_irq(&p->io.irq[TIMER_IRQ_OUT_COMP + compi],
++				flags | (below == (com == avr_timer_com_clear)));
++}
++
++static void
++avr_pwm_match(
++		avr_timer_t * p,
++		int compi)
++{
++	avr_timer_comp_t * comp = &p->comp[compi];
++	avr_t * avr = p->io.avr;
++
++	avr_raise_interrupt(avr, &comp->interrupt);
++	// only the A output can toggle, and only when it is not needed for a fixed TOP
++	if (compi == AVR_TIMER_COMPA && p->mode.top != avr_timer_wgm_reg_constant &&
++			comp->com_pin.reg && avr_regbit_get(avr, comp->com) == avr_timer_com_toggle)
++		avr_raise_irq(&p->io.irq[TIMER_IRQ_OUT_COMP + compi],
++				AVR_IOPORT_OUTPUT | !avr_regbit_get(avr, comp->com_pin));
++}
++
++// cycles from the start of the period to a comparator's first match, or 0 if there is none
++// between the start and the end
++static uint64_t
++avr_pwm_first(
++		avr_timer_t * p,
++		int compi)
++{
++	uint32_t match = p->comp[compi].match;
++
++	if (!p->comp[compi].r_ocr || match > p->tov_top)
++		return 0;
++	if (avr_pwm_dual(p))
++		return (uint64_t)match * p->cs_div_value;
++	return match == p->tov_top ? 0 : (uint64_t)(match + 1) * p->cs_div_value;
++}
++
++static avr_cycle_count_t
++avr_pwm_comp(
++		avr_timer_t * p,
++		avr_cycle_count_t when,
++		int compi)
++{
++	uint32_t match = p->comp[compi].match;
++	uint64_t half = (uint64_t)p->tov_top * p->cs_div_value;
++
++	avr_pwm_match(p, compi);
++	if (!avr_pwm_dual(p)) {
++		avr_pwm_pin(p, compi, 0);
++		return 0;
++	}
++	if (match >= p->tov_top)	// turns round just there: one match, and no change
++		return 0;
++	if (when - p->tov_base < half) {	// going up
++		avr_pwm_pin(p, compi, 0);
++		return when + 2 * (uint64_t)(p->tov_top - match) * p->cs_div_value;
++	}
++	avr_pwm_pin(p, compi, 1);
++	return 0;
++}
++
++static avr_cycle_count_t avr_pwm_period(
++		struct avr_t * avr, avr_cycle_count_t when, void * param);
++static avr_cycle_count_t avr_timer_compa(
++		struct avr_t * avr, avr_cycle_count_t when, void * param);
++static avr_cycle_count_t avr_timer_compb(
++		struct avr_t * avr, avr_cycle_count_t when, void * param);
++static avr_cycle_count_t avr_timer_compc(
++		struct avr_t * avr, avr_cycle_count_t when, void * param);
++
++// arm the matches of the period that began at tov_base and has got to 'elapsed'
++static void
++avr_pwm_arm(
++		avr_timer_t * p,
++		uint64_t elapsed)
++{
++	static const avr_cycle_timer_t dispatch[AVR_TIMER_COMP_COUNT] =
++		{ avr_timer_compa, avr_timer_compb, avr_timer_compc };
++	avr_t * avr = p->io.avr;
++
++	for (int compi = 0; compi < AVR_TIMER_COMP_COUNT; compi++) {
++		uint64_t first = avr_pwm_first(p, compi);
++		if (first && first <= elapsed)	// the match on the way down may still come
++			first = avr_pwm_dual(p) ? p->tov_cycles - first : 0;
++		if (first > elapsed) {
++			avr_cycle_count_t at = p->tov_base + first;
++			avr_cycle_timer_register(avr,
++					at > avr->cycle ? at - avr->cycle : 0, dispatch[compi], p);
++		}
++	}
++}
++
++static void
++avr_pwm_begin(
++		avr_timer_t * p,
++		avr_cycle_count_t when)
++{
++	for (int compi = 0; compi < AVR_TIMER_COMP_COUNT; compi++)
++		p->comp[compi].match = p->comp[compi].written;
++	p->tov_top = p->mode.top == avr_timer_wgm_reg_ocra ? p->comp[0].match :
++			p->mode.top == avr_timer_wgm_reg_icr ? _timer_get_icr(p) :
++			p->wgm_op_mode_size;
++	uint64_t ticks = avr_pwm_dual(p) ? 2 * (uint64_t)p->tov_top : (uint64_t)p->tov_top + 1;
++	p->tov_cycles = (ticks ? ticks : 1) * p->cs_div_value;
++	p->tov_base = when;
++	for (int compi = 0; compi < AVR_TIMER_COMP_COUNT; compi++)
++		if (p->comp[compi].r_ocr)
++			avr_pwm_pin(p, compi, !avr_pwm_dual(p) || p->comp[compi].match > 0);
++	avr_pwm_arm(p, 0);
++}
++
++static avr_cycle_count_t
++avr_pwm_period(
++		struct avr_t * avr,
++		avr_cycle_count_t when,
++		void * param)
++{
++	avr_timer_t * p = (avr_timer_t *)param;
++
++	// matches just where a period ends
++	for (int compi = 0; compi < AVR_TIMER_COMP_COUNT; compi++)
++		if (p->comp[compi].r_ocr &&
++				p->comp[compi].match == (avr_pwm_dual(p) ? 0 : p->tov_top))
++			avr_pwm_match(p, compi);
++	avr_raise_interrupt(avr, &p->overflow);
++	if (p->mode.top == avr_timer_wgm_reg_icr)
++		avr_raise_interrupt(avr, &p->icr);
++	avr_pwm_begin(p, when);
++	return when + p->tov_cycles;
++}
++
+ static avr_cycle_count_t
+ avr_timer_comp(
+ 		avr_timer_t *p,
+@@ -158,6 +312,8 @@ avr_timer_compa(
+ 		avr_cycle_count_t when,
+ 		void * param)
+ {
++	if (((avr_timer_t*)param)->pwm)
++		return avr_pwm_comp((avr_timer_t*)param, when, AVR_TIMER_COMPA);
+ 	return avr_timer_comp((avr_timer_t*)param, when, AVR_TIMER_COMPA, 1);
+ }
+ 
+@@ -167,6 +323,8 @@ avr_timer_compb(
+ 		avr_cycle_count_t when,
+ 		void * param)
+ {
++	if (((avr_timer_t*)param)->pwm)
++		return avr_pwm_comp((avr_timer_t*)param, when, AVR_TIMER_COMPB);
+ 	return avr_timer_comp((avr_timer_t*)param, when, AVR_TIMER_COMPB, 1);
+ }
+ 
+@@ -176,6 +334,8 @@ avr_timer_compc(
+ 		avr_cycle_count_t when,
+ 		void * param)
+ {
++	if (((avr_timer_t*)param)->pwm)
++		return avr_pwm_comp((avr_timer_t*)param, when, AVR_TIMER_COMPC);
+ 	return avr_timer_comp((avr_timer_t*)param, when, AVR_TIMER_COMPC, 1);
+ }
+ 
+@@ -343,6 +503,13 @@ _avr_timer_get_current_tcnt(
+ 		avr_timer_t * p)
+ {
+ 	avr_t * avr = p->io.avr;
++	if (p->pwm && p->cs_div_value) {
++		uint64_t count = (avr->cycle - p->tov_base) / p->cs_div_value;
++		if (count <= p->tov_top)
++			return count;
++		return avr_pwm_dual(p) && count < 2 * (uint32_t)p->tov_top ?
++				2 * (uint32_t)p->tov_top - count : 0;
++	}
+ 	if (!(p->ext_clock_flags & (AVR_TIMER_EXTCLK_FLAG_TN | AVR_TIMER_EXTCLK_FLAG_AS2)) ||
+ 			(p->ext_clock_flags & AVR_TIMER_EXTCLK_FLAG_VIRT)
+ 			) {
+@@ -391,6 +558,7 @@ avr_timer_cancel_all_cycle_timers(
+ 
+ 
+ 	avr_cycle_timer_cancel(avr, avr_timer_tov, timer);
++	avr_cycle_timer_cancel(avr, avr_pwm_period, timer);
+ 	avr_cycle_timer_cancel(avr, avr_timer_compa, timer);
+ 	avr_cycle_timer_cancel(avr, avr_timer_compb, timer);
+ 	avr_cycle_timer_cancel(avr, avr_timer_compc, timer);
+@@ -413,6 +581,17 @@ avr_timer_tcnt_write(
+ 	if (tcnt >= p->tov_top)
+ 		tcnt = 0;
+ 
++	if (p->pwm) {
++		if (!p->cs_div_value)
++			return;
++		uint64_t elapsed = (uint64_t)tcnt * p->cs_div_value;
++		avr_timer_cancel_all_cycle_timers(avr, p, 0);
++		p->tov_base = avr->cycle - elapsed;
++		avr_cycle_timer_register(avr, p->tov_cycles - elapsed, avr_pwm_period, p);
++		avr_pwm_arm(p, elapsed);
++		return;
++	}
++
+ 	if (!(p->ext_clock_flags & (AVR_TIMER_EXTCLK_FLAG_TN | AVR_TIMER_EXTCLK_FLAG_AS2)) ||
+ 			(p->ext_clock_flags & AVR_TIMER_EXTCLK_FLAG_VIRT)
+ 			) {
+@@ -578,6 +757,18 @@ avr_timer_reconfigure(
+ 	// cancel everything
+ 	avr_timer_cancel_all_cycle_timers(avr, p, 1);
+ 
++	p->pwm = (p->wgm_op_mode_kind == avr_timer_wgm_pwm ||
++				p->wgm_op_mode_kind == avr_timer_wgm_fc_pwm ||
++				p->wgm_op_mode_kind == avr_timer_wgm_fast_pwm) &&
++			!(p->ext_clock_flags & (AVR_TIMER_EXTCLK_FLAG_TN | AVR_TIMER_EXTCLK_FLAG_AS2));
++	if (p->pwm) {
++		if (p->cs_div_value) {
++			avr_pwm_begin(p, avr->cycle);
++			avr_cycle_timer_register(avr, p->tov_cycles, avr_pwm_period, p);
++		}
++		return;
++	}
++
+ 	switch (p->wgm_op_mode_kind) {
+ 		case avr_timer_wgm_normal:
+ 			avr_timer_configure(p, p->cs_div_value, p->wgm_op_mode_size, reset);
+@@ -586,7 +777,8 @@ avr_timer_reconfigure(
+ 			avr_timer_configure(p, p->cs_div_value, p->wgm_op_mode_size, reset);
+ 			break;
+ 		case avr_timer_wgm_ctc: {
+-			avr_timer_configure(p, p->cs_div_value, _timer_get_ocr(p, AVR_TIMER_COMPA), reset);
++			avr_timer_configure(p, p->cs_div_value, p->mode.top == avr_timer_wgm_reg_icr ?
++					_timer_get_icr(p) : _timer_get_ocr(p, AVR_TIMER_COMPA), reset);
+ 		}	break;
+ 		case avr_timer_wgm_pwm: {
+ 			uint16_t top = (p->mode.top == avr_timer_wgm_reg_ocra) ?
+@@ -624,6 +816,12 @@ avr_timer_write_ocr(
+ 	/* check to see if the OCR values actually changed */
+ 	oldv = _timer_get_comp_ocr(avr, comp);
+ 	avr_core_watch_write(avr, addr, v);
++	comp->written = _timer_get_comp_ocr(avr, comp);
++
++	if (timer->pwm) {	// taken up when the next period starts
++		avr_raise_irq(timer->io.irq + TIMER_IRQ_OUT_PWM0 + (comp - timer->comp), comp->written);
++		return;
++	}
+ 
+ 	switch (timer->wgm_op_mode_kind) {
+ 		case avr_timer_wgm_normal:
+@@ -722,6 +920,22 @@ avr_timer_write(
+ 	}
+ }
+ 
++// write to ICR, the TOP of some modes. PWM takes it up when the next period starts
++static void
++avr_timer_write_icr(
++		struct avr_t * avr,
++		avr_io_addr_t addr,
++		uint8_t v,
++		void * param)
++{
++	avr_timer_t * p = (avr_timer_t *)param;
++
++	avr_core_watch_write(avr, addr, v);
++	if (p->cs_div_value && p->wgm_op_mode_kind == avr_timer_wgm_ctc &&
++			p->mode.top == avr_timer_wgm_reg_icr)
++		avr_timer_reconfigure(p, 0);
++}
++
+ /*
+  * write to the "force output compare" bits
+  */
+@@ -856,6 +1070,7 @@ avr_timer_reset(
+ {
+ 	avr_timer_t * p = (avr_timer_t *)port;
+ 	avr_timer_cancel_all_cycle_timers(p->io.avr, p, 0);
++	p->pwm = 0;
+ 
+ 	// check to see if the comparators have a pin output. If they do,
+ 	// (try) to get the ioport corresponding IRQ and connect them
+@@ -863,6 +1078,7 @@ avr_timer_reset(
+ 	// it's own IRQ
+ 	for (int compi = 0; compi < AVR_TIMER_COMP_COUNT; compi++) {
+ 		p->comp[compi].comp_cycles = 0;
++		p->comp[compi].written = 0;
+ 
+ 		avr_ioport_getirq_t req = {
+ 			.bit = p->comp[compi].com_pin
+@@ -978,6 +1194,8 @@ avr_timer_init(
+ 		if (p->comp[compi].foc.reg)
+ 			avr_register_io_write(avr, p->comp[compi].foc.reg, avr_timer_write_foc, p);
+ 	}
++	if (p->r_icr)
++		avr_register_io_write(avr, p->r_icr, avr_timer_write_icr, p);
+ 	avr_register_io_write(avr, p->r_tcnt, avr_timer_tcnt_write, p);
+ 	avr_register_io_read(avr, p->r_tcnt, avr_timer_tcnt_read, p);
+ 
+diff --git a/simavr/sim/avr_timer.h b/simavr/sim/avr_timer.h
+index 1c4d4c5..29677b2 100644
+--- a/simavr/sim/avr_timer.h
++++ b/simavr/sim/avr_timer.h
+@@ -122,7 +122,8 @@ typedef struct avr_timer_wgm_t {
+ 		[7] = AVR_TIMER_WGM_FASTPWM10(),\
+ 		[8] = AVR_TIMER_WGM_ICPWM(),	\
+ 		[9] = AVR_TIMER_WGM_OCPWM(),	\
+-		/* TODO: 8, 9 PWM phase and freq correct ICR and OCRA1. */  \
++		[10] = AVR_TIMER_WGM_ICPWM(),	\
++		[11] = AVR_TIMER_WGM_OCPWM(),	\
+ 		[12] = AVR_TIMER_WGM_ICCTC(),	\
+ 		[14] = AVR_TIMER_WGM_ICFASTPWM(),\
+ 		[15] = AVR_TIMER_WGM_OCFASTPWM(),\
+@@ -156,6 +157,8 @@ typedef struct avr_timer_comp_t {
+ 		avr_regbit_t		com;			// comparator output mode registers
+ 		avr_regbit_t		com_pin;		// where comparator output is connected
+ 		uint64_t			comp_cycles;
++	uint16_t			written;		// last value written, for PWM to take up
++	uint16_t			match;			// what PWM compares with in this period
+                 avr_regbit_t            foc;                    // "force compare match" strobe
+ } avr_timer_comp_t, *avr_timer_comp_p;
+ 
+@@ -205,6 +208,7 @@ typedef struct avr_timer_t {
+ 	float			tov_cycles_fract; // fractional part for external clock with non int ratio to F_CPU
+ 	float			phase_accumulator;
+ 	uint64_t		tov_base;	// MCU cycle when the last overflow occured; when clocked externally holds external clock count
++	uint8_t			pwm;		// runs avr_pwm_* below: a PWM mode, clocked internally
+ 	uint16_t		tov_top;	// current top value to calculate tnct
+ } avr_timer_t;
+ 

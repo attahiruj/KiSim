@@ -1,0 +1,16 @@
+Send bytes in 10 bit times, not 11: simavr always counted a parity bit. native/build.py applies this.
+
+diff --git a/simavr/sim/avr_uart.c b/simavr/sim/avr_uart.c
+index 81f35d9..d90d8fc 100644
+--- a/simavr/sim/avr_uart.c
++++ b/simavr/sim/avr_uart.c
+@@ -213,7 +213,8 @@ avr_uart_baud_write(
+ 	const int databits[] = { 5,6,7,8,  /* 'reserved', assume 8 */8,8,8, 9 };
+ 	int db = databits[avr_regbit_get(avr, p->ucsz) | (avr_regbit_get(avr, p->ucsz2) << 2)];
+ 	int sb = 1 + avr_regbit_get(avr, p->usbs);
+-	int word_size = 1 /* start */ + db /* data bits */ + 1 /* parity */ + sb /* stops */;
++	int parity = ((avr->data[p->ucsz.reg] >> 5) & 1);	// UPMn1, beside UCSZn in UCSRnC
++	int word_size = 1 /* start */ + db /* data bits */ + parity + sb /* stops */;
+ 	int cycles_per_bit = (val+1)*8;
+ 	if (!avr_regbit_get(avr, p->u2x))
+ 		cycles_per_bit *= 2;

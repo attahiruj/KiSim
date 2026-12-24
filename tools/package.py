@@ -10,6 +10,7 @@ The package holds:
 
 - plugins/: the plugin, as KiCad runs it (plugin.json, requirements.txt, actions, kisim and the
   toolbar icons). The PCM puts it in <3rd party>/plugins/dev_kisim_kisim.
+  With KiSim's compiled code, if native/build.py has made it: do that first for a release.
 - symbols/KiSim.kicad_sym: KiSim's symbol library, with the oscilloscope. The PCM puts it in
   <3rd party>/symbols/dev_kisim_kisim and adds it to the global symbol libraries as PCM_KiSim.
 - resources/icon.png: the package's icon in the PCM's list.
@@ -27,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from kisim import __version__
+from kisim import __version__, native
 from kisim.kicad import libraries
 
 # Archive path -> file in this folder
@@ -40,6 +41,7 @@ DESCRIPTION_FULL = """\
 Interactive circuit simulator for the KiCad schematic editor, using ngspice.
 
 - Switches, buttons, potentiometers and adjustable sources can be operated during simulation
+- Arduino Uno and Nano run your own compiled sketch, with a serial monitor
 - LEDs, lamps, buzzers and fuses show their state; parts show voltages and currents
 - Oscilloscope symbol: up to 8 channels, triggers, cursors, measurements, math, XY, CSV export
 - Supports standard KiCad library parts
@@ -113,6 +115,8 @@ def _entry(name: str) -> zipfile.ZipInfo:
 def main(argv: list[str]) -> int:
     from kipy.packaging.validate import validate
 
+    if not native.BUNDLED.exists():
+        print("Without compiled code: microcontrollers will not run. See native/build.py")
     archive, install_size = build(Path(argv[1]) if len(argv) > 1 else ROOT / "dist")
     report = validate(archive)
     for message in report.messages:
