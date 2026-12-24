@@ -112,9 +112,10 @@ class View:
         """Keep showing the part's buttons, but let no click reach them, until unshield()."""
         self._finish_shield()
         dressed = self._fetch([uuid])
-        bare = self._fetch([uuid])
-        if not bare or uuid not in self._originals:
+        if not dressed or uuid not in self._originals:
             return
+        # A second click may be a tenth of a second away, so nothing more comes before the update
+        bare = [SchematicSymbolInstance(proto=symbol.proto) for symbol in dressed]
         for symbol in bare:
             symbols.without_controls(symbol.proto)
             symbol.definition = self._originals[uuid]
@@ -146,9 +147,10 @@ class View:
                 raise  # it must go before the first one; try again once KiCad is free
         self._second = None
 
-    def lock(self, uuid: str) -> None:
-        """Keep clicks from reaching the part itself, until unlock()."""
-        for symbol in self._fetch([uuid]):
+    def lock(self, uuid: str, symbol: SchematicSymbolInstance | None = None) -> None:
+        """Keep clicks from reaching the part itself, until unlock(). Give the `symbol` if KiCad
+        has just sent it, as asking for it again takes time that a double click does not leave."""
+        for symbol in self._fetch([uuid]) if symbol is None else [symbol]:
             if symbol.proto.locked == LockedState.LS_LOCKED:
                 return  # the user's own lock stays
             if uuid not in self._drawn and uuid not in self._touched:

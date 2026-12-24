@@ -118,44 +118,11 @@ def shown_fields(instance) -> list:
     return [f for f in symbols.fields_of(instance) if f.visible and f.text.text.strip()]
 
 
-def upright(instance, text) -> bool:
-    """Whether a field reads from left to right on screen, as fields turn with their part."""
-    turned = symbols._matrix(instance.transform)[0] == 0
-    return (text.text.attributes.angle.value_degrees % 180 == 90) == turned
-
-
-def _rightward(instance, angle: float) -> bool:
-    """Whether left-aligned text runs to the right of its position on screen: KiCad turns and
-    mirrors the box that a field fills along with the part."""
-    m = symbols._matrix(instance.transform)
-    x, y = symbols._apply(m, (0, -1) if angle % 180 == 90 else (1, 0))
-    return x > 0 if abs(x) > abs(y) else y < 0
-
-
-def _downward(instance, angle: float) -> bool:
-    """The same for whether top-aligned text runs down from its position, or right if on its side."""
-    m = symbols._matrix(instance.transform)
-    x, y = symbols._apply(m, (1, 0) if angle % 180 == 90 else (0, 1))
-    return x > 0 if abs(x) > abs(y) else y > 0
-
-
 def text_box(instance, text) -> Box:
     """About where a field's text is on the sheet."""
-    size = (text.text.attributes.size.x_nm or SIZE * MM) / MM
-    long, high = len(text.text.text) * size * symbols.GLYPH_WIDTH, size
-    x, y = text.text.position.x_nm / MM, text.text.position.y_nm / MM
-    H = enums.HorizontalAlignment
-    align = text.text.attributes.horizontal_alignment
-    before = {H.HA_LEFT: 0.0, H.HA_RIGHT: long}.get(align, long / 2)
-    if not _rightward(instance, text.text.attributes.angle.value_degrees):
-        before = long - before
-    V = enums.VerticalAlignment
-    over = {V.VA_TOP: 0.0, V.VA_BOTTOM: high}.get(text.text.attributes.vertical_alignment, high / 2)
-    if not _downward(instance, text.text.attributes.angle.value_degrees):
-        over = high - over
-    if upright(instance, text):
-        return x - before, y - over, x - before + long, y - over + high
-    return x - over, y + before - long, x - over + high, y + before
+    box = symbols.field_box(instance, text)
+    ox, oy = instance.position.x_nm, instance.position.y_nm
+    return tuple((v + o) / MM for v, o in zip(box, (ox, oy, ox, oy)))
 
 
 def read(schematic) -> Sheet:
@@ -218,7 +185,7 @@ def _clashes(instance, things: list[Thing]) -> list[tuple[float, str]]:
     texts = shown_fields(instance)
     boxes = [(f"{name}'s \u201c{t.text.text}\u201d", text_box(instance, t)) for t in texts]
     for i, (what, box) in enumerate(boxes):
-        if not upright(instance, texts[i]):
+        if not symbols.is_upright(instance, texts[i]):
             found.append((100.0, f"{what} is on its side"))
         found += [
             (area, f"{what} covers {thing.what}")
@@ -298,7 +265,9 @@ def _arrange(instance, side: str, shift: float) -> None:
         attributes.angle.value_degrees = 90.0 if turned else 0.0
         attributes.vertical_alignment = enums.VerticalAlignment.VA_CENTER
         wanted = align
-        if align != H.HA_CENTER and not _rightward(instance, attributes.angle.value_degrees):
+        if align != H.HA_CENTER and not symbols.runs_right(
+            instance, attributes.angle.value_degrees
+        ):
             wanted = H.HA_RIGHT if align == H.HA_LEFT else H.HA_LEFT
         attributes.horizontal_alignment = wanted
         text.text.position.x_nm, text.text.position.y_nm = round(x * MM), round(y * MM)

@@ -44,6 +44,8 @@ STEPS_WITH_CHIPS = 200
 SHORTEST_HISTORY = 0.01  # seconds of recording kept at least
 READY = "Ready: press \u25b6 to start"  # shown while a run started paused waits
 PAUSED = "Paused: press \u25b6 to go on"
+BUSY = "KiCad has a window open.\nClose it to use the parts again."
+BUSY_AFTER = 1.0  # seconds of KiCad refusing before saying so; a drag may take as long
 
 
 class App:
@@ -110,6 +112,7 @@ class App:
         self._ready = False  # started paused, and not yet played
         self._mouse = Mouse()
         self._taps: Taps | None = None  # while a part or one of its buttons is being tapped
+        self._busy_since: float | None = None  # when KiCad began to refuse, if it does
         # That part's UUID, and what of it: BODY, or -1 or 1 for a button, or 0 for its value
         self._tapped: tuple[str, int | str] | None = None
         self._right_until = 0.0
@@ -195,7 +198,8 @@ class App:
             self._solve()
         if self._taps is not None:
             self._follow_taps()
-        clicked = link.selected(self._schematic)
+        picked = link.selection(self._schematic)
+        clicked = link.name_of(picked)
         if clicked in self._components or clicked in self._nets:
             self._probed = clicked  # probing only reads, so it works while paused too
         if clicked != self._left_alone:
@@ -206,8 +210,9 @@ class App:
             clicked = self._after_menu(clicked)
         body = clicked in self._components and clicked != self._left_alone
         if body:
-            # Clear the selection, so that clicking the same part again registers, and so that a
-            # double click finds nothing to open the Properties of
+            # Lock it before all else: a second click a tenth of a second later must not open its
+            # Properties. Then clear the selection, so that clicking it again registers
+            self._view.lock(clicked, picked)
             self._schematic.clear_selection()
             self._protect(clicked, BODY)
         if body and clicked in self._scopes:
@@ -254,12 +259,10 @@ class App:
         return None
 
     def _protect(self, uuid: str, what: int | str) -> None:
-        """A part or one of its buttons was clicked: make it unclickable for KiCad, so that a
-        second click does not open an editor, and count further taps here instead."""
-        # First of all, as the second click may be on its way
-        if what == BODY:
-            self._view.lock(uuid)
-        else:
+        """A part or one of its buttons was clicked: count further taps here. KiCad must not
+        get them, as it would open an editor: the part is locked already, and its buttons are
+        made unclickable now."""
+        if what != BODY:
             self._view.shield(uuid)
         before, self._tapped = self._tapped, (uuid, what)
         if self._taps is not None:
@@ -415,6 +418,8 @@ class App:
 
     def _message(self, paused: bool) -> str:
         """What the floating window says under its icons."""
+        if self._busy_since and time.monotonic() - self._busy_since > BUSY_AFTER:
+            return BUSY
         text = self._failure or self.probe_reading() or self._programs.notice()
         if not paused:
             return text
@@ -579,10 +584,13 @@ class App:
         while True:
             attempt += 1
             try:
-                return action()
+                result = action()
+                self._busy_since = None
+                return result
             except ApiError as error:
                 if not link.is_busy(error):
                     raise
+                self._busy_since = self._busy_since or time.monotonic()
                 silent_since = None
                 if tries and attempt >= tries:
                     return

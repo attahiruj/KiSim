@@ -1,6 +1,5 @@
 """The text of the example sheets can be read: beside the parts, upright, and covering nothing."""
 
-import sys
 from pathlib import Path
 
 import pytest

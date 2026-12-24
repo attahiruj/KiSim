@@ -94,6 +94,18 @@ def test_restart_releases_clicked_parts_and_resumes(kicad):
         app._write_state(running=False)
 
 
+def _select(monkeypatch, name) -> None:
+    """Have KiCad report as selected what `name` gives when called: a part's UUID, or a field."""
+
+    def selection(schematic):
+        wanted = name(schematic)
+        parts = [s for s in schematic.get_symbols() if s.id.value == wanted]
+        return parts[0] if parts else wanted
+
+    monkeypatch.setattr(link, "selection", selection)
+    monkeypatch.setattr(link, "name_of", lambda i: i.id.value if hasattr(i, "id") else i)
+
+
 class _NoTaps:
     """No taps beyond the clicks KiCad reports, whatever the real mouse does meanwhile."""
 
@@ -125,7 +137,7 @@ def test_rapid_taps_each_step_the_value_without_reaching_kicad(kicad, monkeypatc
             app._view, name, lambda u, name=name, real=real: (calls.append(name), real(u))
         )
     selected = [symbols.control_name(v1, "plus")]
-    monkeypatch.setattr(link, "selected", lambda _s: selected.pop() if selected else None)
+    _select(monkeypatch, lambda _s: selected.pop() if selected else None)
     try:
         app._tick()  # the click KiCad reports
         assert calls == ["shield"]
@@ -166,7 +178,7 @@ def test_a_double_click_on_the_value_lets_it_be_typed(kicad, monkeypatch):
     v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
     app._view.start(app._parts)
     selected = [symbols.control_name(v1, "setting")]
-    monkeypatch.setattr(link, "selected", lambda _s: selected.pop() if selected else None)
+    _select(monkeypatch, lambda _s: selected.pop() if selected else None)
     try:
         app._tick()
         assert not opened  # one click only reads the part
@@ -203,14 +215,14 @@ def test_a_sources_buttons_step_its_voltage_and_clicking_its_body_does_not(kicad
     app._view.start(app._parts)
     try:
         for clicked in (symbols.control_name(v1, "plus"), symbols.control_name(v1, "plus"), v1):
-            monkeypatch.setattr(link, "selected", lambda _schematic, name=clicked: name)
+            _select(monkeypatch, lambda _schematic, name=clicked: name)
             app._tick()
         step = app._components[v1].params["quantity"].step
         assert app._inputs[v1] == pytest.approx(start + 2 * step)
         assert app._parts[v1]["v"] == pytest.approx(start + 2 * step)
         assert app.probe_reading().startswith("V1: ")  # its buttons probe it too
 
-        monkeypatch.setattr(link, "selected", lambda _s: symbols.control_name(v1, "minus"))
+        _select(monkeypatch, lambda _s: symbols.control_name(v1, "minus"))
         app._tick()
         assert app._inputs[v1] == pytest.approx(start + step)
 
@@ -234,7 +246,7 @@ def test_quick_clicks_on_parts_count_and_never_reach_kicad(kicad, monkeypatch):
     app._saved_at = app._file.stat().st_mtime_ns  # as run() does: no save to clean up after
     app._view.start(app._parts)
     clicked = [None]
-    monkeypatch.setattr(link, "selected", lambda _s: clicked[0])
+    _select(monkeypatch, lambda _s: clicked[0])
 
     def tick(uuid=None):
         clicked[0] = uuid
@@ -296,7 +308,7 @@ def test_a_part_can_be_clicked_again_after_its_menu_was_closed(kicad, monkeypatc
     app._saved_at = app._file.stat().st_mtime_ns
     app._view.start(app._parts)
     selected = [None]
-    monkeypatch.setattr(link, "selected", lambda _s: selected[0])
+    _select(monkeypatch, lambda _s: selected[0])
 
     def passing(seconds):
         end = now[0] + seconds
@@ -351,7 +363,7 @@ def test_what_is_clicked_while_paused_shows_at_once_and_acts_once_it_goes_on(kic
     app._view.start(app._parts)
     app._write_state(running=True)
     clicks = [ids["SW1"], None, symbols.control_name(ids["V1"], "plus"), None]
-    monkeypatch.setattr(link, "selected", lambda _s: clicks.pop(0) if clicks else None)
+    _select(monkeypatch, lambda _s: clicks.pop(0) if clicks else None)
     try:
         app._toggle_pause()
         for _ in range(4):
@@ -410,3 +422,21 @@ def test_a_circuit_that_stops_solving_keeps_the_run_and_can_recover(kicad, monke
     monkeypatch.setattr(app._engine, "step", good)
     app._solve()
     assert app._message(paused=False) == ""
+
+
+def test_it_says_so_while_kicad_has_a_window_open(kicad, monkeypatch):
+    from kipy.errors import ApiError
+    from kipy.proto.common import ApiStatusCode
+
+    from kisim.session import app as module
+
+    app = App(kicad.get_schematic())
+    monkeypatch.setattr(module, "BUSY_AFTER", 0.0)
+
+    def refused():
+        raise ApiError("busy", code=ApiStatusCode.AS_BUSY)
+
+    app._patiently(refused, tries=1)
+    assert app._message(paused=False) == module.BUSY
+    app._patiently(lambda: None, tries=1)
+    assert app._message(paused=False) != module.BUSY

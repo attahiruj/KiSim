@@ -68,6 +68,6 @@ def test_a_field_selected_on_its_own_is_named():
         def get_selection(self):
             return self.selection
 
-    assert link.selected(Schematic([field])) == "KiSim.Control.plus:uuid-V1"
-    assert link.selected(Schematic([])) is None
-    assert link.selected(Schematic([field, field])) is None
+    assert link.name_of(link.selection(Schematic([field]))) == "KiSim.Control.plus:uuid-V1"
+    assert link.name_of(link.selection(Schematic([]))) is None
+    assert link.name_of(link.selection(Schematic([field, field]))) is None

@@ -135,20 +135,21 @@ def schematic_path(schematic: Schematic) -> Path:
     return Path(project.path) / f"{project.name}.kicad_sch"
 
 
-def selected(schematic: Schematic) -> str | None:
-    """The UUID of the one item selected, such as a symbol or a wire, the name of a field
-    selected on its own, or None.
+def selection(schematic: Schematic):
+    """The one item selected, such as a symbol, a wire, or a field on its own, or None.
 
     KiCad sends no events, so a click shows up as the item alone being selected. To see a
     second click on the same item, clear the selection after handling the first.
     """
-    selection = schematic.get_selection()
-    if len(selection) != 1:
-        return None
-    item = selection[0]
+    items = schematic.get_selection()
+    return items[0] if len(items) == 1 else None
+
+
+def name_of(item) -> str | None:
+    """The UUID of an item, or the name of a field, or None for None."""
     if isinstance(item, SchematicField):
         return item.name  # fields have no UUID; KiSim's buttons are named for their part
-    return item.id.value
+    return None if item is None else item.id.value
 
 
 def is_busy(error: ApiError) -> bool:

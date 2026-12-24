@@ -346,22 +346,58 @@ def _shape_points(shape: base.GraphicShape) -> list[tuple[float, float]]:
     return []
 
 
+def is_upright(instance: sch.SchematicSymbolInstance, field: sch.SchematicField) -> bool:
+    """Whether a field reads from left to right on screen. A field's angle turns with its symbol."""
+    turned = _matrix(instance.transform)[0] == 0
+    return (field.text.attributes.angle.value_degrees % 180 == 90) == turned
+
+
+def runs_right(instance: sch.SchematicSymbolInstance, angle: float) -> bool:
+    """Whether left-aligned text of a field runs to the right of its position on screen, or up if
+    on its side: KiCad turns and mirrors the box that the text fills along with the symbol."""
+    x, y = _apply(_matrix(instance.transform), (0, -1) if angle % 180 == 90 else (1, 0))
+    return x > 0 if abs(x) > abs(y) else y < 0
+
+
+def _runs_down(instance: sch.SchematicSymbolInstance, angle: float) -> bool:
+    """The same for whether top-aligned text runs down from its position, or right if on its
+    side."""
+    x, y = _apply(_matrix(instance.transform), (1, 0) if angle % 180 == 90 else (0, 1))
+    return x > 0 if abs(x) > abs(y) else y > 0
+
+
+def field_box(
+    instance: sch.SchematicSymbolInstance, field: sch.SchematicField
+) -> tuple[float, float, float, float]:
+    """About where a field's text is on screen, relative to the symbol's position."""
+    attributes = field.text.attributes
+    angle = attributes.angle.value_degrees
+    length = len(field.text.text) * (attributes.size.x_nm or READOUT_SIZE) * GLYPH_WIDTH
+    height = attributes.size.y_nm or READOUT_SIZE
+    x = field.text.position.x_nm - instance.position.x_nm
+    y = field.text.position.y_nm - instance.position.y_nm
+    before = {
+        enums.HorizontalAlignment.HA_LEFT: 0.0, enums.HorizontalAlignment.HA_RIGHT: length,
+    }.get(attributes.horizontal_alignment, length / 2)  # fmt: skip
+    over = {
+        enums.VerticalAlignment.VA_TOP: 0.0, enums.VerticalAlignment.VA_BOTTOM: height,
+    }.get(attributes.vertical_alignment, height / 2)  # fmt: skip
+    if not runs_right(instance, angle):
+        before = length - before
+    if not _runs_down(instance, angle):
+        over = height - over
+    if is_upright(instance, field):
+        return (x - before, y - over, x - before + length, y - over + height)
+    return (x - over, y + before - length, x - over + height, y + before)
+
+
 def _field_boxes(instance: sch.SchematicSymbolInstance) -> list[tuple[float, float, float, float]]:
     """Rough screen boxes of the visible fields, relative to the symbol's position."""
-    boxes = []
-    fields = [instance.reference_field, instance.value_field, *instance.user_fields]
-    for field in fields:
-        if not field.visible or not field.text.text or parse_control(field.name):
-            continue
-        size = field.text.attributes.size
-        x = field.text.position.x_nm - instance.position.x_nm
-        y = field.text.position.y_nm - instance.position.y_nm
-        half_width = len(field.text.text) * (size.x_nm or READOUT_SIZE) * GLYPH_WIDTH / 2
-        half_height = (size.y_nm or READOUT_SIZE) / 2
-        if field.text.attributes.angle.value_degrees % 180 == 90:
-            half_width, half_height = half_height, half_width
-        boxes.append((x - half_width, y - half_height, x + half_width, y + half_height))
-    return boxes
+    return [
+        field_box(instance, field)
+        for field in fields_of(instance)
+        if field.visible and field.text.text and not parse_control(field.name)
+    ]
 
 
 def _beside(box, field) -> str | None:
