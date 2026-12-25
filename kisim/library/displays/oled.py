@@ -44,15 +44,19 @@ class Ssd1306Model(Model):
     def start(self):
         self.width, self.height = self.params["size"]
         self.memory = bytearray(1024)  # it keeps its contents through a reset
+        self.scrolling = None
         self.reset()
-        spi = "BS1" in self.pins and not self.pin("BS1").high
         if "RES" in self.pins:
             self.pin("RES").watch(lambda high: high or self.reset())
         data, clock = self.pin("SDA"), self.pin("SCL")
         if self.params["pads"]:
             data.pull(up=MODULE_PULL_UP)
             clock.pull(up=MODULE_PULL_UP)
-        if spi:
+        self.after(1e-6, self.listen)  # its pins' levels are not known yet
+
+    def listen(self):
+        data, clock = self.pin("SDA"), self.pin("SCL")
+        if "BS1" in self.pins and not self.pin("BS1").high:
             SpiTarget(self.pin("CS"), clock, data, _Nowhere(), _Spi(self))
         else:
             I2cTarget(self, data, clock, self.address, _I2c(self))
@@ -73,9 +77,14 @@ class Ssd1306Model(Model):
         self.multiplex = 64
         self.waiting: list[int] = []  # a command and what came of its other bytes
         self.scroll: tuple | None = None
-        self.scrolling = None
+        self.stop_scrolling()
         self.showing = False
         self.changed()
+
+    def stop_scrolling(self):
+        if self.scrolling is not None:
+            self.scrolling.cancel()
+            self.scrolling = None
 
     # --- What it is sent
 
@@ -115,9 +124,7 @@ class Ssd1306Model(Model):
             step = -1 if code in (0x27, 0x2A) else 1
             self.scroll = (step, values[1] & 7, values[3] & 7, FRAMES[values[2] & 7] / FRAME_RATE)
         elif code in (0x2E, 0x2F):
-            if self.scrolling is not None:
-                self.scrolling.cancel()
-                self.scrolling = None
+            self.stop_scrolling()
             if code == 0x2F and self.scroll:
                 self.scrolling = self.after(self.scroll[3], self.scroll_on)
         elif 0x40 <= code < 0x80:

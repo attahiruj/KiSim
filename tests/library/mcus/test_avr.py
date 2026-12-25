@@ -14,6 +14,8 @@ from kisim.circuit.errors import ModelError
 from kisim.engine.transient import TransientEngine
 from kisim.library.mcus import avr
 from kisim.logic.bench import Bench
+from kisim.mcu.avr import Avr
+from kisim.mcu.firmware import Image
 
 FIRMWARE = Path(__file__).parents[2] / "support" / "firmware" / "check.hex"
 pytestmark = pytest.mark.skipif(
@@ -297,3 +299,29 @@ def test_two_boards_hear_each_other_within_microseconds():
     for rise in asked[:-1]:
         after = min(t for t in answered if t > rise)
         assert after - rise < 60e-6
+
+
+def words(*code):
+    return b"".join(word.to_bytes(2, "little") for word in code)
+
+
+def test_a_serial_pin_is_the_programs_until_it_turns_the_port_on():
+    bench = uno()
+    bench.pull_up("PD1", 10e3)
+    # ldi r24,2; out DDRD,r24; rjmp .
+    bench.program.image = Image(((0, words(0xE082, 0xB98A, 0xCFFF)),))
+    bench.program.loads += 1
+    bench.run(1e-3)
+    assert not bench.high("PD1")
+
+
+def test_a_program_that_erases_flash_past_the_end_stays_within_it():
+    data = avr.MEGA328
+    chip = Avr(data["core"], data["hertz"], data["analog"], data["jobs"])
+    # Z = 0x8100, twice the size of the flash and a page; SPMCSR = PGERS | SELFPRGEN; spm
+    code = words(0xE0E0, 0xE8F1, 0xE003, 0x9300, 0x0057, 0x95E8, 0xCFFF)
+    chip.load(Image(((0, code), (0x100, b"data"))))
+    while chip.run(20000) == 1:
+        pass
+    assert chip.peek(0x100, 4) == b"\xff" * 4 and chip.peek(0, len(code)) == code
+    chip.close()

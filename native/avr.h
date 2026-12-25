@@ -31,6 +31,7 @@ typedef struct twi_bus {
     int step, owned, reading, addressing;
     int bit;                      /* 0 to 7, then 8 for the acknowledge */
     int sda, scl;                 /* 0 holds it low, 1 lets go */
+    int busy;                     /* between anyone's start and stop */
     uint8_t out, in, acknowledge;
 } twi_bus;
 
@@ -89,6 +90,9 @@ void buses_reset(kisim_avr *k);
 
 /* Put what the buses do over what the port registers say, in `pins` as in kisim_avr */
 void buses_pins(kisim_avr *k, uint8_t *pins);
+
+/* A port's levels are about to change: notice when a transfer begins and ends on the I2C bus */
+void buses_levels(kisim_avr *k, int port, uint8_t before, uint8_t after);
 
 /* A pin turned high or low at `cycle`, which may have passed */
 void buses_edge(kisim_avr *k, int port, uint8_t mask, int high, uint64_t cycle);

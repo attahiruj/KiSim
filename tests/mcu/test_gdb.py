@@ -214,3 +214,27 @@ def test_the_real_gdb_debugs_a_sketch(tmp_path):
     finally:
         program.close()
     assert not made.exists()
+
+
+@pytest.mark.parametrize("packet", ["m0,-1", "m-1,4", "c1ffffffff", "c-1", "M0", "Gzz"])
+def test_a_packet_that_makes_no_sense_is_refused(bench, packet):
+    client = Client(bench)
+    assert client.ask(packet) == "E01"
+    assert client.ask("m0,a") == LOOP.hex()
+
+
+def test_a_client_that_never_reads_is_dropped(bench):
+    client = Client(bench)
+    client.ask("?")
+    ask = b"$m0,800#%02x" % (sum(b"m0,800") % 256)
+    started = time.monotonic()
+    try:
+        for _ in range(3000):
+            client.socket.sendall(ask * 20)
+            bench.run(1e-5)
+    except (OSError, BlockingIOError):
+        pass
+    for _ in range(50):
+        bench.run(1e-5)
+        time.sleep(0.01)
+    assert time.monotonic() - started < 8

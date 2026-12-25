@@ -10,6 +10,7 @@ from kisim.library.displays.display import Screen
 from kisim.library.interfaces import expander
 from kisim.library.picture import runs
 from kisim.logic.bench import Bench, I2cMaster, SpiMaster
+from kisim.logic.model import Pin
 
 LCD, BACKPACK = character.KINDS
 PANEL, MODULE = oled.KINDS
@@ -385,3 +386,40 @@ def test_an_oleds_screen_lies_within_its_glass_and_all_within_its_picture(kind):
         lit = max(picture.shapes, key=lambda s: sum(s.fill) * getattr(s, "width", 0))
         assert glass.x < lit.x and lit.x + lit.width < glass.x + glass.width
         assert glass.y < lit.y and lit.y + lit.height < glass.y + glass.height
+
+
+def test_the_bare_panel_strapped_for_i2c_answers_when_power_comes_with_the_strap():
+    bench = Bench(PANEL, {"KiSim.Part": "SSD1306 128x64 panel"}, supply=0)
+    bench.pull_up("SDA")
+    bench.pull_up("SCL")
+    bench.drive("BS1", True)
+    bench.power(3.3)
+    bench.drive("BS1", True)
+    bench.drive("DC", False)
+    bench.drive("RES", True)
+    assert I2cMaster(bench).write(0x3C, [0x00, 0xAF])
+
+
+def test_a_reset_stops_an_oled_from_scrolling():
+    bench = Bench(PANEL, {"KiSim.Part": "SSD1306 128x64 panel"}, supply=3.3)
+    bench.drive("BS1", False)
+    bench.power(0)
+    bench.power(3.3)
+    bench.drive("RES", True)
+    bench.drive("DC", False)
+    bus = SpiMaster(bench, clock="SCL", data_in="SDA", data_out="BS1", select="CS")
+    bus.transfer([0x26, 0, 0, 7, 7, 0, 0xFF, 0x2F])
+    bench.drive("RES", False)
+    bench.run(1.0)
+    assert bench.params["screen"].frame is not None
+
+
+def test_an_expander_reads_unconnected_pins_high_and_starts_without_an_interrupt():
+    model = expander.ExpanderModel({"address": 0x20})
+    model.latch = 0b11110111
+    model.port = [Pin(f"P{i}", connected=i == 0) for i in range(8)]
+    assert model.read() == 0b11110110
+    bench = Bench(expander.KIND, {"KiSim.Part": "PCF8574"})
+    bench.pull_up("INT")
+    bench.run(1e-3)
+    assert bench.high("INT")

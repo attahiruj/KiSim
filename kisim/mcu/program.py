@@ -56,10 +56,10 @@ class Program:
             self._build = build
             self.path, self._seen, self._changing, self.error = path, stamp, None, ""
             return
-        self._give_up()
-        self._keep_built(None)
         image = firmware.read(path)
         self._check(image)
+        self._give_up()
+        self._keep_built(None)
         self.path, self._seen, self._changing = path, stamp, None
         self.image, self.error = image, ""
         self.loads += 1

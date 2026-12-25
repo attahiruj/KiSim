@@ -63,6 +63,7 @@ static void set_levels(kisim_avr *k, int i, uint8_t levels) {
     avr_ioport_external_t external = { .name = 'A' + i, .mask = 0xff, .value = levels };
     avr_ioctl(k->avr, AVR_IOCTL_IOPORT_SET_EXTERNAL('A' + i), &external);
     avr_raise_irq(k->port_irq[i] + IOPORT_IRQ_PIN_ALL_IN, levels);
+    buses_levels(k, i, k->levels[i], levels);
     k->levels[i] = levels;
 }
 
@@ -122,9 +123,11 @@ EXPORT kisim_avr *kisim_avr_new(const char *core, uint32_t hertz) {
     for (int i = 0; i < ANALOG; i++)
         k->adc_irq[i] = avr_io_getirq(avr, AVR_IOCTL_ADC_GETIRQ, ADC_IRQ_ADC0 + i);
     k->uart_in = avr_io_getirq(avr, AVR_IOCTL_UART_GETIRQ('0'), UART_IRQ_INPUT);
-    if (k->uart_in) {
+    for (int i = 0; i < UARTS; i++) {
         uint32_t flags = 0; /* neither print to the terminal nor sleep */
-        avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0'), &flags);
+        avr_ioctl(avr, AVR_IOCTL_UART_SET_FLAGS('0' + i), &flags);
+    }
+    if (k->uart_in) {
         avr_irq_register_notify(k->uart_in + UART_IRQ_OUTPUT, on_byte, k);
         avr_irq_register_notify(k->uart_in + UART_IRQ_OUT_XON, on_ready, k);
     }

@@ -8,6 +8,7 @@ steps of its own. Starting someone's schematic must not run those.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -69,12 +70,12 @@ def stamp(path: Path) -> tuple[int, int] | None:
     if not path.is_file():
         return None
     found = []
-    for file in _sources(path.parent):
-        try:
+    with contextlib.suppress(OSError):  # an editor may just be replacing them
+        for file in _sources(path.parent):
             stat = file.stat()
-        except OSError:
-            continue  # just being replaced by an editor
-        found.append((str(file), stat.st_mtime_ns, stat.st_size))
+            found.append((str(file), stat.st_mtime_ns, stat.st_size))
+    if not found:
+        return None
     return max(time for _, time, _ in found), hash(tuple(sorted(found)))
 
 
@@ -147,7 +148,8 @@ class Build:
         if self._process.poll() is None:
             self._process.kill()
             self._process.wait()
-        self._folder.cleanup()
+        with contextlib.suppress(OSError):  # on Windows, while its compiler still has a file open
+            self._folder.cleanup()
 
     def _complaint(self, log: str) -> str:
         if found := ERROR.search(log):

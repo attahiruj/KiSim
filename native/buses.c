@@ -18,6 +18,11 @@ static int level(kisim_avr *k, int job) {
     return (k->levels[k->jobs[job].port] & k->jobs[job].mask) != 0;
 }
 
+static int is_output(kisim_avr *k, int job) {
+    int port = k->jobs[job].port;
+    return ((k->pins[2 * port] | k->alone[port]) & k->jobs[job].mask) != 0;
+}
+
 /* A change is still on its way to the circuit: come back once it is there */
 #define AFTER_LAST_CHANGE(k) \
     if ((k)->pins_changed) return (k)->avr->cycle + 1
@@ -84,7 +89,7 @@ static avr_cycle_count_t twi_step(avr_t *avr, avr_cycle_count_t when, void *para
         t->step = START_HIGH;
         return when + half;
     case START_HIGH: /* once both lines are free. Without pull-ups they never are */
-        if (!level(k, SCL) || !level(k, SDA))
+        if (!level(k, SCL) || !level(k, SDA) || (t->busy && !t->owned))
             return when + half;
         twi_lines(k, 0, 1);
         t->step = START_LOW;
@@ -93,6 +98,7 @@ static avr_cycle_count_t twi_step(avr_t *avr, avr_cycle_count_t when, void *para
         twi_lines(k, 0, 0);
         twi_done(k, t->owned ? STARTED_AGAIN : STARTED);
         t->owned = t->addressing = 1;
+        t->reading = 0; /* the address is always written */
         return 0;
     case BIT_DATA: {
         int bit = 1;
@@ -184,7 +190,7 @@ static void twi_control(avr_t *avr, avr_io_addr_t address, uint8_t value, void *
     if (!avr_regbit_get(avr, t->p->twen)) {
         avr_cycle_timer_cancel(avr, twi_step, k);
         t->step = IDLE;
-        t->owned = 0;
+        t->owned = t->busy = 0;
         t->sda = t->scl = 1;
         return;
     }
@@ -316,8 +322,9 @@ static void spi_data(avr_t *avr, avr_io_addr_t address, uint8_t value, void *par
     s->in = 0;
     s->bit = 0;
     s->step = LEAD;
-    /* KiSim's devices do modes 0 and 3 */
-    s->whole = k->whole & WHOLE_SPI && !(control & POLARITY) == !(control & PHASE);
+    /* KiSim's devices do modes 0 and 3, and hear nothing from pins that are not outputs */
+    s->whole = k->whole & WHOLE_SPI && !(control & POLARITY) == !(control & PHASE) &&
+               is_output(k, SCK) && is_output(k, MOSI);
     if (!(control & PHASE) && !s->whole) {
         s->data = s->out >> 7;
         k->pins_changed = 1;
@@ -526,6 +533,15 @@ void buses_init(kisim_avr *k) {
     buses_reset(k);
 }
 
+void buses_levels(kisim_avr *k, int port, uint8_t before, uint8_t after) {
+    twi_bus *t = &k->twi;
+    uint8_t scl = k->jobs[SCL].mask;
+    if (!t->p || !scl || k->jobs[SCL].port != port || !(before & after & scl) ||
+        !((before ^ after) & k->jobs[SDA].mask) || !avr_regbit_get(k->avr, t->p->twen))
+        return;
+    t->busy = !(after & k->jobs[SDA].mask); /* a start, or a stop */
+}
+
 void buses_reset(kisim_avr *k) {
     twi_bus *t = &k->twi;
     spi_bus *s = &k->spi;
@@ -538,6 +554,8 @@ void buses_reset(kisim_avr *k) {
     }
     for (int i = 0; i < UARTS; i++) {
         uart_line *u = &k->uart[i];
+        if (u->p) /* simavr turns it on, which would take the pin before the program asks */
+            avr_regbit_clear(k->avr, u->p->txen);
         u->sending = u->receiving = 0;
         u->count = u->frame_bits = u->edge_count = 0;
         u->level = 1;

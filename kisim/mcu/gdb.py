@@ -7,7 +7,6 @@ waits for its answers.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import select
 import socket
@@ -18,6 +17,7 @@ from kisim.mcu.cpu import Cpu
 PORT = 1234  # and the next ones, for more microcontrollers
 PORTS = 20
 LOOK_EVERY = 0.01  # seconds between looks at the connection
+PATIENCE = 0.5  # seconds for GDB to take an answer, as the simulation waits meanwhile
 LINGER = 0.002  # seconds to wait for GDB's next question, as it asks many in a row
 MOST = 0.05  # seconds to go on answering before the circuit has its turn
 MOST_BYTES = 0x1000  # in a packet
@@ -36,10 +36,6 @@ class Server:
         self._running = True  # as far as GDB knows
         self._looked = 0.0
         self.resets = 0  # goes up at each "monitor reset"
-
-    @property
-    def attached(self) -> bool:
-        return self._peer is not None
 
     def close(self) -> None:
         """From any thread. The simulation then lets the processor go."""
@@ -84,6 +80,7 @@ class Server:
             self._peer, _ = self._listener.accept()
         except BlockingIOError:
             return False
+        self._peer.settimeout(PATIENCE)
         self._peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._received = b""
         self._cpu.halt()  # as GDB expects of whatever it connects to
@@ -103,8 +100,10 @@ class Server:
     def _send(self, text: str) -> None:
         if self._peer is not None:
             data = text.encode("latin-1")
-            with contextlib.suppress(OSError):  # the next look finds out
+            try:
                 self._peer.sendall(b"$%s#%02x" % (data, sum(data) % 256))
+            except OSError:
+                self._leave()
 
     def _answer_all(self) -> None:
         while self._received and self._peer is not None:
@@ -132,7 +131,7 @@ class Server:
             self._peer.sendall(b"+")
             try:
                 answer = self._answer(packet.decode("latin-1"))
-            except (ValueError, IndexError):
+            except (ValueError, IndexError, OverflowError):
                 answer = "E01"
             if answer is not None:
                 self._send(answer)
@@ -149,6 +148,8 @@ class Server:
             return "OK"
         if kind == "m":
             address, size = (int(n, 16) for n in rest.split(","))
+            if address < 0 or size < 0:
+                return "E01"
             return cpu.peek(address, min(size, MOST_BYTES // 2)).hex() or "E01"
         if kind == "M":
             where, data = rest.split(":")

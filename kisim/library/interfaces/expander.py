@@ -19,7 +19,8 @@ class ExpanderModel(Model):
         self.port = [self.pin(names[0]) for names in PORT]
         self.pin("INT").release()
         self.set(0xFF)
-        self.known = self.read()
+        self.known = 0xFF
+        self.after(4e-6, self.settled)
         for pin in self.port:
             pin.watch(lambda _high: self.after(0, self.compare))
         I2cTarget(self, self.pin("SDA"), self.pin("SCL"), self.address, self)
@@ -38,7 +39,8 @@ class ExpanderModel(Model):
                 pin.drive(False)
 
     def read(self):
-        return sum(pin.high << i for i, pin in enumerate(self.port)) & self.latch
+        levels = sum((pin.high or not pin.connected) << i for i, pin in enumerate(self.port))
+        return levels & self.latch
 
     def compare(self):
         """An input that is not as it was when last read or written pulls INT low."""

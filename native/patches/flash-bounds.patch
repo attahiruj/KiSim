@@ -1,0 +1,64 @@
+Keep a program that reads or writes flash beyond its end within it, as a chip does, not in KiSim's
+own memory. native/build.py applies this.
+
+diff --git a/simavr/sim/avr_flash.c b/simavr/sim/avr_flash.c
+index ec5b8ae..2d37331 100644
+--- a/simavr/sim/avr_flash.c
++++ b/simavr/sim/avr_flash.c
+@@ -130,13 +130,13 @@ avr_flash_ioctl(
+ 					z &= ~(p->spm_pagesize - 1);
+ 					AVR_LOG(avr, LOG_TRACE, "FLASH: Erasing page %04x (%d)\n", (z / p->spm_pagesize), p->spm_pagesize);
+ 					for (int i = 0; i < p->spm_pagesize; i++)
+-						avr->flash[z++] = 0xff;
++						avr->flash[z++ & avr->flashend] = 0xff;
+ 				} else if (avr_regbit_get(avr, p->pgwrt)) {
+ 					z &= ~(p->spm_pagesize - 1);
+ 					AVR_LOG(avr, LOG_TRACE, "FLASH: Writing page %04x (%d)\n", (z / p->spm_pagesize), p->spm_pagesize);
+ 					for (int i = 0; i < p->spm_pagesize / 2; i++) {
+-						avr->flash[z++] = p->tmppage[i];
+-						avr->flash[z++] = p->tmppage[i] >> 8;
++						avr->flash[z++ & avr->flashend] = p->tmppage[i];
++						avr->flash[z++ & avr->flashend] = p->tmppage[i] >> 8;
+ 					}
+ 					avr_flash_clear_temppage(p);
+ 				} else if (avr_regbit_get(avr, p->blbset)) {
+diff --git a/simavr/sim/sim_core.c b/simavr/sim/sim_core.c
+index f365d14..68f97cd 100644
+--- a/simavr/sim/sim_core.c
++++ b/simavr/sim/sim_core.c
+@@ -1151,7 +1151,7 @@ run_one_again:
+ 					uint16_t z = avr->data[R_ZL] | (avr->data[R_ZH] << 8);
+ 					STATE("lpm %s, (Z[%04x]) \t%s\n",
+ 					      AVR_REGNAME(0), z, FAS(z));
+-					uint8_t v = avr->flash[z];
++					uint8_t v = avr->flash[z & avr->flashend];
+ 					avr_ioctl(avr, AVR_IOCTL_FLASH_LPM, &v);
+ 					_avr_set_r(avr, 0, v);
+ 					cycle += 2; // 3 cycles
+@@ -1168,7 +1168,7 @@ run_one_again:
+ 					STATE("elpm %s, (Z[%02x:%04x] \t%s)\n",
+ 					      AVR_REGNAME(0), z >> 16,
+ 					      z & 0xffff, FAS(z));
+-					uint8_t v = avr->flash[z];
++					uint8_t v = avr->flash[z & avr->flashend];
+ 					avr_ioctl(avr, AVR_IOCTL_FLASH_LPM, &v);
+ 					_avr_set_r(avr, 0, v);
+ 					cycle += 2; // 3 cycles
+@@ -1191,7 +1191,7 @@ run_one_again:
+ 							int op = opcode & 1;
+ 							STATE("lpm %s, (Z[%04x]%s)\t\t%s\n",
+ 							      AVR_REGNAME(d), z, op ? "+" : "", FAS(z));
+-							uint8_t v = avr->flash[z];
++							uint8_t v = avr->flash[z & avr->flashend];
+ 							avr_ioctl(avr, AVR_IOCTL_FLASH_LPM, &v);
+ 							_avr_set_r(avr, d, v);
+ 							if (op) {
+@@ -1214,7 +1214,7 @@ run_one_again:
+ 							int op = opcode & 1;
+ 							STATE("elpm %s, (Z[%02x:%04x]%s)\t\t%s\n",
+ 							      AVR_REGNAME(d), z >> 16, z & 0xffff, op ? "+" : "", FAS(z));
+-							uint8_t v = avr->flash[z];
++							uint8_t v = avr->flash[z & avr->flashend];
+ 							avr_ioctl(avr, AVR_IOCTL_FLASH_LPM, &v);
+ 							_avr_set_r(avr, d, v);
+ 							if (op) {

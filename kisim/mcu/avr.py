@@ -210,7 +210,7 @@ class Avr(Cpu):
         self._lib.kisim_avr_jump(self._chip, int.from_bytes(data[35:39], "little"))
 
     def peek(self, address, size):
-        size = min(size, len(self._buffer))
+        size = max(0, min(size, len(self._buffer)))
         found = self._lib.kisim_avr_peek(self._chip, address, self._buffer, size)
         return self._buffer.raw[:found]
 

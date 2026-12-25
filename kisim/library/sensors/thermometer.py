@@ -44,7 +44,7 @@ class ThermometerModel(Model):
         # Limits of 75 and 80 °C, as every one of these has at power-up
         self.registers = [0, self.params["settings"], 75 << 8, 80 << 8]
         self.alert = False
-        self.bus = I2cTarget(self, self.pin("SDA"), self.pin("SCL"), self.address, _Map(self))
+        I2cTarget(self, self.pin("SDA"), self.pin("SCL"), self.address, _Map(self))
         self.measure()
 
     def address(self):

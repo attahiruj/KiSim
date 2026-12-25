@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Union
 
 RGB = tuple[int, int, int]
 Point = tuple[float, float]
@@ -36,7 +37,7 @@ class Circle:
     color: RGB | None = None  # of the outline, as solid as the fill; None uses the theme's
 
 
-Shape = Line | Circle
+Shape = Union[Line, Circle]  # as `|` between classes needs Python 3.10
 
 
 def arrow(tail: Point, tip: Point, color: RGB | None = None) -> list[Line]:

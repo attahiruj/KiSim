@@ -40,10 +40,12 @@ class Image:
 
 def read(path: Path) -> Image:
     try:
-        size = path.stat().st_size
-        if size > LARGEST_FILE:
+        if path.exists() and not path.is_file():
+            raise FirmwareError("it is not a file")
+        with path.open("rb") as file:
+            data = file.read(LARGEST_FILE + 1)
+        if len(data) > LARGEST_FILE:
             raise FirmwareError("it is far too large to be a program")
-        data = path.read_bytes()
     except OSError as error:
         raise FirmwareError(error.strerror or str(error)) from None
     if data[:4] == b"\x7fELF":
@@ -105,7 +107,7 @@ def read_elf(data: bytes) -> Image:
         entry_size, count = struct.unpack_from("<HH", data, 42)
         if kind != EXECUTABLE:
             raise FirmwareError("it is not a finished program: link it first")
-        chunks = []
+        chunks, total = [], 0
         for i in range(count):
             segment, start, _, physical, size, _ = struct.unpack_from(
                 "<IIIIII", data, offset + i * entry_size
@@ -116,6 +118,9 @@ def read_elf(data: bytes) -> Image:
             body = data[start : start + size]
             if len(body) != size:
                 raise FirmwareError("the file was cut short")
+            total += size
+            if total > LARGEST_FILE:
+                raise FirmwareError("it is far too large to be a program")
             chunks.append((physical, body))
     except (struct.error, IndexError):
         raise FirmwareError("the file is damaged or was cut short") from None

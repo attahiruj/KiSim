@@ -103,3 +103,15 @@ def test_a_failing_model_names_its_part():
     chip = System().add_chip("U7", lambda: Broken({}), {}, 0.0)
     with pytest.raises(LogicError, match="U7's model failed: KeyError"):
         chip.power(5)
+
+
+def test_a_digital_net_follows_its_supply():
+    system = System()
+    a, b = _inverter(system, "U1"), _inverter(system, "U2")
+    middle = DigitalNet("M", pins=[(a, a.pins["OUT"]), (b, b.pins["IN"])])
+    system.add_net(middle)
+    for volts in (5, 3.3):
+        a.power(volts)
+        b.power(volts)
+        system.scheduler.run(0)
+        assert middle.volts == pytest.approx(volts)

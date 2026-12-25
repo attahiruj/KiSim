@@ -13,7 +13,6 @@ is always ngspice's, so that the scope sees every edge.
 
 from __future__ import annotations
 
-import bisect
 import collections
 import ctypes
 from collections.abc import Iterable
@@ -23,13 +22,12 @@ from typing import Any
 from kisim.circuit.model import Circuit, Component
 from kisim.library.chip import MOST_PINS, Chip, source_name
 from kisim.logic.model import Pin
-from kisim.logic.system import DigitalNet, System
+from kisim.logic.system import SAME_VOLTS, DigitalNet, System
 
 EDGE = 1e-6  # seconds; the longest step just after a pin changes, so that edges look like edges
 # Seconds; the step just after a pin changes on a net where other chips listen. They see the change
 # at the end of it: within half a clock of the fastest bus
 SOON = 5e-9
-SAME_VOLTS = 1e-3  # a supply that moves less than this changes no digital net
 
 
 def has_chips(circuit: Circuit) -> bool:
@@ -198,8 +196,11 @@ class Cosim:
         if up is not None:  # None for a pin that is not connected
             now = chip.scheduler.now
             # In order of time, as another group of chips may have got further already
-            for change in ((now, up, pin.up), (now, down, pin.down)):
-                bisect.insort(self._pending, change, key=lambda c: c[0])
+            place = len(self._pending)
+            while place and self._pending[place - 1][0] > now:
+                place -= 1
+            self._pending.insert(place, (now, up, pin.up))
+            self._pending.insert(place + 1, (now, down, pin.down))
 
 
 def _groups(components: list[Component], ground: str) -> dict[str, str]:

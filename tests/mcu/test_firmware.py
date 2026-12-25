@@ -143,3 +143,15 @@ def test_a_file_that_was_not_there_is_waited_for(tmp_path, write):
     write("a.hex", record(0, 0, b"new") + END)
     program.refresh(1.0)
     assert program.refresh(2.0) and program.image and not program.error
+
+
+def test_a_file_made_to_fill_the_memory_is_refused(write):
+    data = bytearray(elf(segments=((0, b"x" * 60000),)))
+    struct.pack_into("<HH", data, 42, 0, 65535)  # the same segment, over and over
+    with pytest.raises(FirmwareError, match="far too large"):
+        firmware.read(write("a.elf", bytes(data)))
+
+
+def test_only_a_file_is_read(tmp_path):
+    with pytest.raises(FirmwareError, match="not a file"):
+        firmware.read(tmp_path)

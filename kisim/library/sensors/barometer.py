@@ -119,11 +119,9 @@ class BarometerModel(Model):
         self.select = self.pin("CSB")
         self.on_spi = False  # for good, once it was selected
         self.reset()
-        self.i2c = I2cTarget(self, self.pin("SDI"), self.pin("SCK"), self.address, _Map(self))
+        I2cTarget(self, self.pin("SDI"), self.pin("SCK"), self.address, _Map(self))
         self.select.watch(self.selected)
-        self.spi = SpiTarget(
-            self.select, self.pin("SCK"), self.pin("SDI"), self.pin("SDO"), _Map(self)
-        )
+        SpiTarget(self.select, self.pin("SCK"), self.pin("SDI"), self.pin("SDO"), _Map(self))
 
     def selected(self, high):
         self.on_spi = self.on_spi or not high

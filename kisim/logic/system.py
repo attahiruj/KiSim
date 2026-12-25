@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from kisim.logic.model import Model, Pin
 from kisim.logic.scheduler import LogicError, Scheduler
 
+SAME_VOLTS = 1e-3  # a supply that moves less than this changes no digital net
+
 
 @dataclass
 class DigitalNet:
@@ -59,10 +61,14 @@ class Chip:
         self.ground = 0.0  # volts
         self.model: Model | None = None
         self._system, self._make, self._least = system, make, least
+        self._shown = 0.0, 0.0  # the supply and ground its digital nets were last worked out with
 
     def power(self, supply: float, ground: float = 0.0) -> None:
         """What its supply pins get now. Starts or stops the model."""
         self.supply, self.ground = supply, ground
+        if max(abs(supply - self._shown[0]), abs(ground - self._shown[1])) > SAME_VOLTS:
+            self._shown = supply, ground
+            self._system.supply_changed(self)
         # Just under, despite rounding; and it must fall well below to stop
         enough = self._least * (0.999 if self.model is None else 0.95)
         if self.model is None and supply >= enough:
@@ -128,6 +134,12 @@ class System:
             self.output(chip, pin)
         else:
             self.refresh(net)
+
+    def supply_changed(self, chip: Chip) -> None:
+        for pin in chip.pins.values():
+            net = self._net_of.get(id(pin))
+            if net is not None and (pin.up or pin.down):
+                self.refresh(net)
 
     def refresh(self, net: DigitalNet) -> None:
         """Work a digital net out again, once whatever is happening now is done."""

@@ -217,3 +217,20 @@ def test_the_real_arduino_cli_compiles_an_example(tmp_path):
     program.load(path)
     _finish(program)
     assert program.error.startswith("real.ino, line 2: 'x' was not declared")
+
+
+def test_a_bad_file_chosen_meanwhile_leaves_the_compiling_alone(blink, tmp_path):
+    bad = tmp_path / "bad.hex"
+    bad.write_text("not a program")
+    program = _program()
+    program.load(blink)
+    with pytest.raises(FirmwareError):
+        program.load(bad)
+    assert program.compiling
+    _finish(program)
+    assert program.image is not None and not program.error
+
+
+def test_a_sketch_whose_files_are_just_being_replaced_has_no_stamp(blink, monkeypatch):
+    monkeypatch.setattr(sketch, "_sources", lambda folder: [])
+    assert sketch.stamp(blink) is None
