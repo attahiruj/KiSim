@@ -5,12 +5,11 @@ its rated current. KiSim draws it during a run."""
 from __future__ import annotations
 
 from kisim.library.kind import Kind
-from kisim.library.light import seen
+from kisim.library.light import INK, seen, shine
 from kisim.library.ratings import rated_fields, rated_params
 from kisim.library.sketch import Circle, Line
 
-COLOR = (255, 210, 110)  # warm white
-HALO_RADIUS = 1.6  # body units
+COLOR = (255, 190, 40)  # warm white
 
 
 class Lamp(Kind):
@@ -38,16 +37,14 @@ class Lamp(Kind):
         return seen(values.get("glow"))
 
     def draw(self, values, params, facing):
-        """Like the stock Device:Lamp: a circle with a cross. Lit, it fills and gains a halo."""
+        """Like the stock Device:Lamp: a circle with a cross. Lit, it fills, and some light falls around it."""
         brightness = self.look(values, params)
-        lit = COLOR if brightness else None
-        # Where fills overlap KiCad shows the one drawn first, so the halo comes last
-        halo = [Circle((0, 0), HALO_RADIUS, fill=lit, alpha=brightness / 2)] if lit else []
+        ink = INK if brightness else None
+        # The cross before its light, as KiCad shows the first of what overlaps
         return [
-            Circle((0, 0), 1.0, fill=lit, alpha=brightness),
-            Line(((-0.7, -0.7), (0.7, 0.7))),
-            Line(((-0.7, 0.7), (0.7, -0.7))),
-        ] + halo
+            Line(((-0.7, -0.7), (0.7, 0.7)), color=ink),
+            Line(((-0.7, 0.7), (0.7, -0.7)), color=ink),
+        ] + (shine(COLOR, brightness, 1.0) if brightness else [Circle((0, 0), 1.0)])
 
 
 KIND = Lamp()

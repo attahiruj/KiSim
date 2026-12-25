@@ -33,6 +33,7 @@ class Circle:
     fill: RGB | None = None
     alpha: float = 1.0
     outline: bool = False  # a full-width outline rather than KiCad's thinnest
+    color: RGB | None = None  # of the outline, as solid as the fill; None uses the theme's
 
 
 Shape = Line | Circle

@@ -172,3 +172,17 @@ def test_a_dim_light_still_shows():
     assert (seen(None), seen(-1), seen(0.0), seen(1.0), seen(2.0)) == (0, 0, 0, 1, 1)
     assert seen(0.25) == 0.5
     assert seen(1e-6) == 0.0  # leakage is dark
+
+
+def test_a_light_is_drawn_from_the_middle_out_and_solid_at_full_brightness():
+    """KiCad shows the first of overlapping fills, mixed with the sheet's colour alone."""
+    from kisim.library.light import shine
+
+    color = (255, 10, 10)
+    full, dim = shine(color, 1.0, 2.0), shine(color, 0.1, 2.0)
+    for rings in (full, dim):
+        assert [r.radius for r in rings] == sorted(r.radius for r in rings)
+        assert all(r.color == r.fill for r in rings)  # no grey outlines
+    disc, faint = (next(r for r in rings if r.radius == 2.0) for rings in (full, dim))
+    assert (disc.fill, disc.alpha) == (color, 1.0) and faint.fill == color
+    assert 0.4 < faint.alpha < 0.7

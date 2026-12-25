@@ -6,7 +6,7 @@ import re
 
 from kisim.circuit.errors import ModelError
 from kisim.library.kind import Kind, field, number
-from kisim.library.light import seen
+from kisim.library.light import INK, seen, shine
 from kisim.library.sketch import Circle, Line, arrow
 
 FULL_GLOW_CURRENT = 0.010  # amps
@@ -25,17 +25,15 @@ FORWARD_VOLTS = {
     "white": "3.0",
 }
 COLORS = {
-    "red": (255, 45, 40),
-    "green": (50, 255, 90),
-    "blue": (70, 140, 255),
-    "yellow": (255, 230, 30),
-    "orange": (255, 150, 20),
-    "white": (255, 255, 230),
+    "red": (255, 10, 10),
+    "green": (0, 255, 50),
+    "blue": (20, 95, 255),
+    "yellow": (255, 235, 0),
+    "orange": (255, 120, 0),
+    "white": (220, 236, 255),  # cool, or it would not show on a light sheet
 }
 DEFAULT_COLOR = "red"
-HALO_RADIUS = 2.0  # body units
-GLOW_RADIUS = 2.6  # of the faint light around a lit LED
-CENTRE = 0.6  # how far towards white the middle of a lit LED goes
+RADIUS = 2.0  # of its light, in body units
 
 
 def glow(current: float) -> float:
@@ -77,24 +75,19 @@ class Led(Kind):
         return seen(values.get("glow"))
 
     def draw(self, values, params, facing):
-        """Anode at +x. Lit, the halo fills with its colour, the body is nearly white, and some
-        light falls around it."""
+        """Anode at +x. Lit, it is a disc of its colour with a hot middle, and some light falls
+        around it. At rest only the disc's outline shows."""
         brightness = self.look(values, params)
-        lit = COLORS.get(params["color"].lower(), COLORS[DEFAULT_COLOR]) if brightness else None
-        centre = lit and tuple(round(c + (255 - c) * CENTRE) for c in lit)
-        # Where fills overlap KiCad shows the one drawn first, so the innermost comes first.
-        # The halo is always drawn, so at rest it is an outline rather than missing
-        shapes = [
-            Line(((1, -1), (1, 1), (-1, 0)), closed=True, fill=centre, alpha=brightness),
-            Circle((0, 0), HALO_RADIUS, fill=lit, alpha=brightness),
-            Line(((-1, -1), (-1, 1))),
-            Line(((-1, 0), (1, 0))),
+        color = COLORS.get(params["color"].lower(), COLORS[DEFAULT_COLOR]) if brightness else None
+        ink = INK if color else None
+        shapes = [  # before its light, as KiCad shows the first of what overlaps
+            Line(((1, -1), (1, 1), (-1, 0)), closed=True, color=ink),
+            Line(((-1, -1), (-1, 1)), color=ink),
+            Line(((-1, 0), (1, 0)), color=ink),
         ]
-        if lit:
-            shapes.append(Circle((0, 0), GLOW_RADIUS, fill=lit, alpha=brightness * 0.3))
         for x, y in ((0.5, 1.45), (1.25, 0.7)):
-            shapes += arrow((x * facing, y), ((x + 0.8) * facing, y + 0.8))
-        return shapes
+            shapes += arrow((x * facing, y), ((x + 0.8) * facing, y + 0.8), color=color)
+        return shapes + (shine(color, brightness, RADIUS) if color else [Circle((0, 0), RADIUS)])
 
 
 KIND = Led()

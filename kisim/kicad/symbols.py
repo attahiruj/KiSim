@@ -520,7 +520,7 @@ class _Frame:
 
     def circle(self, x, y, radius, color=None, width=0, fill=None, alpha=1.0):
         shape = base.GraphicShape()
-        _stroke(shape.attributes.stroke, width, color)
+        _stroke(shape.attributes.stroke, width, color, alpha)
         shape.circle.center.x_nm, shape.circle.center.y_nm = self.point(x, y)
         shape.circle.radius_point.x_nm, shape.circle.radius_point.y_nm = self.point(x + radius, y)
         _fill(shape.attributes.fill, fill, alpha)
@@ -530,7 +530,10 @@ class _Frame:
         if isinstance(shape, Circle):
             width = LINE if shape.outline else 0
             x, y = shape.center
-            self.circle(x, y, shape.radius, width=width, fill=shape.fill, alpha=shape.alpha)
+            self.circle(
+                x, y, shape.radius, color=shape.color, width=width, fill=shape.fill,
+                alpha=shape.alpha,
+            )  # fmt: skip
         else:
             self.line(
                 shape.points, color=shape.color, closed=shape.closed, fill=shape.fill,
