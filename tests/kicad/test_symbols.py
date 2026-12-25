@@ -20,7 +20,7 @@ def _instance(pins, circle, fields=(), orientation=O.SSO_0, mirror_x=False, mirr
     instance.transform.mirror_x, instance.transform.mirror_y = mirror_x, mirror_y
     for number, name, x, y, direction, length in pins:
         pin = sch.SchematicPin()
-        pin.number, pin.name = number, name
+        pin.number, pin.name, pin.visible = number, name, name != "NC"
         pin.position.x_nm, pin.position.y_nm = round(x * MM), round(y * MM)
         pin.orientation, pin.length.value_nm = direction, round(length * MM)
         instance.definition.items.add().item.Pack(pin)
@@ -224,6 +224,17 @@ def test_beside_an_upright_part_the_buttons_stack_with_plus_on_top(orientation):
     # Upright on screen, like readouts
     for field in fields.values():
         assert field.text.attributes.angle.value_degrees == (90.0 if turned else 0.0)
+
+
+def test_a_hidden_pin_does_not_keep_the_buttons_from_a_side():
+    """The DHT11 has pins on every side, but the one on its left is hidden."""
+    dht = [
+        ("1", "VDD", 0, -7.62, P.SPO_DOWN, 2.54), ("2", "DATA", 7.62, 0, P.SPO_LEFT, 2.54),
+        ("3", "NC", -5.08, 0, P.SPO_RIGHT, 2.54), ("4", "GND", 0, 7.62, P.SPO_UP, 2.54),
+    ]  # fmt: skip
+    instance = _instance(dht, (0, 0, 5.08))
+    _, fields, _ = _controls(instance, "25 \u00b0C")
+    assert all(_relative(instance, field)[0] < -5.08 * MM for field in fields.values())
 
 
 def test_buttons_are_replaced_not_added_and_skip_their_own_fields_when_placed():

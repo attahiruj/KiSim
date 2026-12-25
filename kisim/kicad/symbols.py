@@ -95,7 +95,7 @@ def _spot(
 ) -> tuple[float, float]:
     """Where to centre something this big beside the symbol, on screen and relative to the
     symbol's position: below, above, right or left of the symbol, in that order of preference,
-    on the first side no pin leaves from. A side without visible fields, or the boxes in `taken`,
+    on the first side no pin that shows leaves from. A side without visible fields, or the boxes in `taken`,
     is preferred; on a side with them, it goes beyond them. `sizes`, if given, gives the half
     width and height for each side instead, for something laid out to suit the side."""
     matrix = _matrix(instance.transform)
@@ -104,7 +104,9 @@ def _spot(
     box += [max(x for x, _ in points), max(y for _, y in points)]
 
     pins = [_unpack(child, sch.SchematicPin) for child in kept if _is(child, "SchematicPin")]
-    outward = [_apply(matrix, _inward(pin)) for pin in pins if _inward(pin) != (0, 0)]
+    outward = [
+        _apply(matrix, _inward(pin)) for pin in pins if pin.visible and _inward(pin) != (0, 0)
+    ]
     pin_sides = {_side((-x, -y)) for x, y in outward}
     fields = _field_boxes(instance) + list(taken)
     field_sides = {_beside(box, field) for field in fields} - {None}
