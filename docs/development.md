@@ -62,8 +62,6 @@ resources/symbols/     KiSim's symbol library: the oscilloscope and display modu
 pyproject.toml         the PyPI package, and settings for the development tools
 .github/workflows/     tests on each push, and releases on each version tag
 tools/package.py       builds the package for KiCad's Plugin and Content Manager
-tools/make_examples.py builds the example schematics through a headless KiCad
-tools/benchmark.py     how fast circuits with chips run
 native/                C code for microcontrollers, which also makes other chips faster
 kisim/
   actions.py           what each toolbar action does
@@ -118,7 +116,6 @@ it; other chips only run faster with it. To build it for your computer you need 
 
 ```sh
 .venv/bin/python native/build.py
-.venv/bin/python tools/benchmark.py
 ```
 
 The first time it fetches simavr, the AVR simulator, at a fixed commit, and applies the fixes in
@@ -135,40 +132,24 @@ its last bit would have: a display takes some 25,000 clock edges to fill, which 
 
 ## Examples
 
-`tools/make_examples.py` builds every example but `led_button` through a headless KiCad from a
-description of each: where its parts sit, the wires between them, and the notes
-printed on the sheet, and its revision and date for the title block. `led_button` is drawn by
-hand. The script checks that the wires make the nets intended and that they make a
-circuit. Rebuilding an example overwrites its sheet, so close it in KiCad first. `ac_dc_blinker`,
-`scope_bench` and `dc_parts` have been rearranged by hand since, so change those in KiCad.
+Each example is a KiCad project in `examples/`, named by its number and what is on the sheet. To keep
+them alike:
 
-`tools/sheet_text.py sheet...` lists text that lies on its side or covers something, including the
-buttons and drawings KiSim adds during a run; `--fix` moves it. `make_examples.py` uses it, and
-`tests/kicad/test_sheet_text.py` checks every example. The sheets keep
-a copy of each symbol they use, so they open without KiSim's library; the parts from it name it
-`PCM_KiSim`, as the installed package calls it.
+- The title block has the same title as the heading on the sheet, `N. What it is`, with a date and
+  revision. Raise these when you change it.
+- The story is at the bottom left, under its heading, with the circuit centred above. It talks to
+  the reader: what there is, what to click, and what happens then.
+- Reference and value stand upright beside their part, clear of wires, pins and what KiSim draws.
+- Programs are in `code/`, each sketch in a folder of its own name, as the Arduino IDE wants, with
+  the `.hex` file it was compiled to beside it.
+- KiSim's own symbols are named `PCM_KiSim:...`, as the installed package calls the library. The
+  sheets keep a copy of each symbol they use, so they open without it.
 
 `tests/session/test_examples.py` reads each sheet as Start does, simulates it, and checks what its
-notes promise:
+story promises, such as that the LED lights, the fuse blows and the weather station reports what its
+sensor was set to. It finds parts by what they are and what they connect to rather than by
+reference, so re-annotating a sheet does not break it. The stories do name references, so a test
+checks that every part they name is there.
 
-- `ac_dc_blinker`: the rectified rail charges, the zener regulates it and the LEDs blink in
-  turn; the scope's differential probe sees 12 V at 50 Hz; switching off lets the rail fall.
-  The empty capacitor's surge at switch-on can blow the fuse by chance, as the notes warn, so
-  the test replaces it as a user would.
-- `led_button`: the LED lights while the button is pressed, and dims with a larger resistor.
-- `scope_bench`: the four inputs show the pulse, the RC filter's rounded edges, the inductor's
-  kickback and the sine.
-- `dc_parts`: each switch, button, potentiometer and the fuse does what the notes say.
-- `sensors`: darkness lights the LED, the LM35 and the thermistor follow their temperature, and
-  the DHT11 sends the reading it was set to.
-- `arduino_weather`: the Uno tells what the BME280 was set to, and lights the LED at frost.
-- `arduino_lcd`: the LCD shows the LM35's temperature, and nothing with the contrast turned away.
-- `arduino_oled`: the bar on the OLED is as long as the potentiometer is turned.
-- `display_stress`: all eight displays keep drawing, and U3 finds it has the small ones. Run it in
-  KiCad after changing how displays are drawn or chips are run: it is the heaviest sheet there is.
-
-The tests find parts by what they are and what they connect to, such as the red LED or the
-button that feeds the buzzer, rather than by reference, so re-annotating a sheet does not break
-them. The notes do name references, so a test checks that every part they name is on the sheet,
-and that the sheet has a title, date and revision. When you change an example, update its notes,
-raise its revision and date, and do the same in `tools/make_examples.py`.
+Run `08_display_test` in KiCad after changing how displays are drawn or chips are run: it is the
+heaviest sheet there is.

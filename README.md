@@ -33,7 +33,7 @@ Use only one way at a time. Each still needs steps 3 and 4 above.
 
 The examples are not in the plugin zip:
 [download this repository](https://github.com/attahiruj/KiSim/archive/refs/heads/main.zip) and
-unzip it. Open `examples/led_button/led_button.kicad_pro` and its schematic, then:
+unzip it. Open `examples/01_led_push_button/01_led_push_button.kicad_pro` and its schematic, then:
 
 1. Click **Start / Stop**. A small floating window appears with pause, restart, stop and
    settings (⚙) buttons.
@@ -70,20 +70,19 @@ Stock KiCad symbols such as resistors, LEDs, transistors and switches work witho
 
 ## Examples
 
-Each one is a project in `examples/`, with notes on the sheet saying what to click.
+Each one is a project in `examples/`, and its sheet tells what to click and what to watch for.
+Programs are in the example's `code/` folder.
 
 | Example | What it shows |
 | --- | --- |
-| `led_button` | The first steps: a push button and an LED |
-| `ac_dc_blinker` | 12 V AC rectified, smoothed and regulated, blinking two LEDs. The fuse may blow by itself at switch-on, from the capacitor's charging surge; click it to replace it. |
-| `scope_bench` | The oscilloscope with four wired inputs: pulse, RC filter, RL kickback and sine |
-| `dc_parts` | Clickable parts at DC: switches, a battery and a current source to adjust, a potentiometer dimming a lamp through a MOSFET, a buzzer, a zener and a fuse to blow |
-| `arduino_nightlight` | An Arduino Uno running a real sketch: it dims an LED by a photoresistor, answers a button and talks on its serial port |
-| `arduino_weather` | An Arduino Uno reading a BME280 over I2C: change the weather, read it on the serial port, and see the bus on the scope |
-| `arduino_lcd` | An Arduino Uno writing the temperature on a 16x2 LCD, with its contrast to turn |
-| `arduino_oled` | An Arduino Uno drawing a voltmeter on an OLED display, with Adafruit's libraries |
-| `display_stress` | A stress test: all eight displays KiSim has, on one sheet, kept busy by four processors. Slower than real time |
-| `sensors` | A night light on a photoresistor, an LM35 and a thermistor to warm and cool, and a DHT11 sending its bits to the scope |
+| `01_led_push_button` | A push button lights an LED: the place to begin |
+| `02_lamp_dimmer_buzzer_fuse` | Parts to click on a 9 V battery: switches, a potentiometer that dims a lamp, a buzzer, a zener and a fuse to blow |
+| `03_ac_dc_led_blinker` | 12 V AC rectified, smoothed and regulated, blinking two LEDs. The fuse may blow at switch-on; click it to replace it |
+| `04_rc_rl_filters_scope` | The oscilloscope on a pulse, an RC filter, an RL kickback and a sine |
+| `05_light_temperature_humidity` | Sensors without a processor: a photoresistor, an LM35, a thermistor and a DHT11 sending its bits to the scope |
+| `06_arduino_night_light` | An Arduino Uno that dims an LED by the light, answers a button and talks on its serial port |
+| `07_arduino_weather_station` | An Arduino Uno reading a BME280 over I2C: change the weather, and see the bus on the scope |
+| `08_display_test` | All eight displays KiSim has, LCDs and OLEDs, kept busy by four processors. Slower than real time |
 
 ## Limits
 
@@ -92,6 +91,7 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 - Very small steps, such as for a megahertz pulse, run slower than real time.
 - Models are simple: lamps and buzzers are fixed resistances, and MOSFETs have no body diode.
 - Wiring and value changes on the sheet during a run take effect at the next Start.
+- Parts on sub-sheets are not simulated yet: put them on the root sheet.
 - Microcontrollers need compiled code, which KiSim's packages have for Linux on x86-64.
 - Quick clicks work on Linux only.
 

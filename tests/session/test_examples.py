@@ -1,6 +1,6 @@
 """The examples in examples/ do what their notes say, read through a headless KiCad 11.
 
-They are made by tools/make_examples.py. These read them as KiSim does on Start, then simulate.
+These read them as KiSim does on Start, then simulate.
 """
 
 import dataclasses
@@ -19,7 +19,6 @@ from kisim.circuit import convert, model
 from kisim.engine import Engine
 from kisim.engine.transient import TransientEngine
 from kisim.kicad import link
-from kisim.library.displays import font
 from kisim.scope import analysis, channels
 
 pytestmark = needs_kicad
@@ -52,11 +51,11 @@ def _click(engine, component, state):
     return state
 
 
-def test_ac_dc_blinker_rectifies_regulates_and_blinks():
+def test_the_ac_dc_supply_rectifies_regulates_and_blinks():
     """Switched on, the rectified rail charges, the zener regulates it and the two LEDs blink in
     turn. As the notes warn, the empty capacitor's surge at switch-on can blow the fuse, by
     chance; then it is replaced, as a user would."""
-    circuit, parts = _circuit("ac_dc_blinker")
+    circuit, parts = _circuit("03_ac_dc_led_blinker")
     assert circuit.timed
     scope = _one(parts, "SC")
     found, left_out = channels.sources(scope, circuit)
@@ -117,8 +116,8 @@ def test_ac_dc_blinker_rectifies_regulates_and_blinks():
         engine.stop()
 
 
-def test_scope_bench_shows_its_four_inputs():
-    circuit, parts = _circuit("scope_bench")
+def test_the_filters_show_on_the_scope():
+    circuit, parts = _circuit("04_rc_rl_filters_scope")
     found, _ = channels.sources(parts["SC1"], circuit)
     assert [s.name for s in found] == ["A", "B", "C", "D"]
     engine = TransientEngine(circuit, watch=channels.watched(found))
@@ -143,10 +142,10 @@ def _kinds(parts, role):
     return [c for _, c in sorted(parts.items()) if c.kind.role == role]
 
 
-def test_dc_parts_respond_to_clicks():
+def test_the_dimmer_buzzer_and_fuse_respond_to_clicks():
     """Each part does what the sheet's notes say. Parts are found by what they are and what
     they connect to, not by reference, so re-annotating the sheet does not break this."""
-    circuit, parts = _circuit("dc_parts")
+    circuit, parts = _circuit("02_lamp_dimmer_buzzer_fuse")
     assert not circuit.timed
     engine = Engine(circuit)
     state = dict(engine.inputs())
@@ -212,7 +211,7 @@ def test_dc_parts_respond_to_clicks():
 def test_sensors_answer_what_they_sense():
     """Darkness lights the LED, the LM35 and thermistor follow their temperature, and the DHT11
     sends its reading when the button asks for it."""
-    circuit, parts = _circuit("sensors")
+    circuit, parts = _circuit("05_light_temperature_humidity")
     found, _ = channels.sources(_one(parts, "SC"), circuit)
     (ldr,), (lm35,), (thermistor,), (dht,) = (
         _kinds(parts, role) for role in ("photoresistor", "tempsensor", "thermistor", "dht")
@@ -275,25 +274,22 @@ def test_sensors_answer_what_they_sense():
 
 
 @pytest.mark.parametrize("name", sorted(p.name for p in EXAMPLES.iterdir() if p.is_dir()))
-def test_each_sheet_is_titled_dated_and_its_notes_name_its_parts(name):
-    """Renumbering a sheet must not leave its notes pointing at the wrong parts."""
+def test_each_sheet_is_titled_dated_and_its_story_names_its_parts(name):
+    """Renumbering a sheet must not leave its story pointing at the wrong parts."""
     with open_kicad(EXAMPLES / name / f"{name}.kicad_sch") as kicad:
         schematic = kicad.get_schematic()
         title = schematic.get_title_block()
         references = {symbol.reference for symbol in schematic.get_symbols()}
-        texts = [
-            t.value
-            for t in schematic.get_items(types=[KiCadObjectType.KOT_SCH_TEXT])
-            if t.value.startswith("KiSim example: ")
-        ]
-    assert title.title and title.date and title.revision
-    (notes,) = texts
-    named = set(re.findall(r"\b(?:BT|BZ|LP|RV|SC|SW|TH|TP|VM|[CDFILQRUV])\d+\b", notes))
+        texts = [t.value for t in schematic.get_items(types=[KiCadObjectType.KOT_SCH_TEXT])]
+    heading, story = sorted(texts, key=len)
+    assert heading == title.title and int(name[:2]) == int(heading.split(".")[0])
+    assert title.date and title.revision
+    named = set(re.findall(r"\b(?:BT|BZ|DS|LP|RV|SC|SW|TH|TP|VM|[CDFILQRUV])\d+\b", story))
     assert named and named <= references, f"not on the sheet: {named - references}"
 
 
-def test_led_button_lights_while_pressed_and_dims_with_a_larger_resistor():
-    circuit, parts = _circuit("led_button")
+def test_the_led_lights_while_pressed_and_dims_with_a_larger_resistor():
+    circuit, parts = _circuit("01_led_push_button")
     (button,), (led,), (resistor,) = (
         _kinds(parts, "button"), _kinds(parts, "led"), _kinds(parts, "resistor")
     )  # fmt: skip
@@ -309,7 +305,7 @@ def test_led_button_lights_while_pressed_and_dims_with_a_larger_resistor():
     assert lit > 5e-3
     _click(engine, button, state)
     assert current() < 1e-6
-    resistor.params["ohms"] = 1000.0  # as the notes suggest trying
+    resistor.params["ohms"] = 1000.0  # as the story suggests trying
     engine = Engine(circuit)
     _click(engine, button, engine.inputs()[button.uuid])
     assert 1e-3 < current() < lit / 2
@@ -318,12 +314,12 @@ def test_led_button_lights_while_pressed_and_dims_with_a_larger_resistor():
 @pytest.mark.chips
 @pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
 def test_the_weather_station_tells_what_its_sensor_senses_and_warns_of_frost():
-    circuit, parts = _circuit("arduino_weather")
+    circuit, parts = _circuit("07_arduino_weather_station")
     (board,), (sensor,), (led,) = (_kinds(parts, r) for r in ("avr", "barometer", "led"))
     found, _ = channels.sources(_one(parts, "SC"), circuit)
     assert [s.name for s in found] == ["TP1", "TP2"]
     program = board.params["program"]
-    program.load(EXAMPLES / "arduino_weather" / "weather" / "weather.ino.hex")
+    program.load(EXAMPLES / "07_arduino_weather_station" / "code" / "weather" / "weather.ino.hex")
     engine = TransientEngine(circuit, speed=math.inf, watch=channels.watched(found))
 
     def told(lines):
@@ -349,73 +345,10 @@ def test_the_weather_station_tells_what_its_sensor_senses_and_warns_of_frost():
 
 @pytest.mark.chips
 @pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
-def test_the_lcd_shows_the_temperature_unless_its_contrast_is_wrong():
-    circuit, parts = _circuit("arduino_lcd")
-    (board,), (lcd,) = (_kinds(parts, r) for r in ("avr", "characterlcd"))
-    (sensor,), (contrast,) = (_kinds(parts, r) for r in ("tempsensor", "potentiometer"))
-    board.params["program"].load(EXAMPLES / "arduino_lcd" / "thermometer" / "thermometer.ino.hex")
-    codes = {font.shape(code): chr(code) for code in (*range(0x20, 0x7F), 0xDF)}
-    engine = TransientEngine(circuit, speed=math.inf)
-    screen = lcd.params["screen"]
-
-    def shows(done):
-        deadline = time.monotonic() + 20
-        while screen.frame is None or not done(screen.frame):
-            assert time.monotonic() < deadline, f"too slow; it shows {screen.frame}"
-            time.sleep(0.005)
-            engine.step()
-
-    def text(frame):
-        return "".join(codes.get(dots, "?") for dots in frame.cells)
-
-    engine.start()
-    try:
-        # The bar has a column for each degree
-        shows(lambda f: re.match(r"\? 2[45]\.\d\xdfC +\?{5} ", text(f)) and f.light > 0.9)
-        engine.set_input(sensor.uuid, sensor.kind.typed("61", engine.inputs()[sensor.uuid],
-                                                        sensor.params))  # fmt: skip
-        shows(lambda f: re.match(r"\? 6[01]\.\d", text(f)))
-        engine.set_input(contrast.uuid, (0.9, 0.1))
-        shows(lambda f: f.contrast == 0)
-    finally:
-        engine.stop()
-
-
-@pytest.mark.chips
-@pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
-def test_the_oled_draws_what_the_potentiometer_gives():
-    circuit, parts = _circuit("arduino_oled")
-    (board,), (oled,), (pot,) = (_kinds(parts, r) for r in ("avr", "oledmodule", "potentiometer"))
-    board.params["program"].load(EXAMPLES / "arduino_oled" / "gauge" / "gauge.ino.hex")
-    engine = TransientEngine(circuit, speed=math.inf)
-    screen = oled.params["screen"]
-
-    def bar_reaches(columns):
-        """How far the bar is filled, on its middle line, from column 78 on."""
-        deadline = time.monotonic() + 20
-        while True:
-            assert time.monotonic() < deadline, "too slow"
-            time.sleep(0.005)
-            engine.step()
-            if screen.frame is not None and screen.frame.rows:
-                line = f"{screen.frame.rows[7]:0128b}"[78:126]
-                if abs(len(line) - len(line.lstrip("1")) - columns) <= 1:
-                    return
-
-    engine.start()
-    try:
-        bar_reaches(24)
-        engine.set_input(pot.uuid, (0.75, 0.1))
-        bar_reaches(36)
-    finally:
-        engine.stop()
-
-
-@pytest.mark.chips
-def test_every_display_draws_in_the_stress_test():
-    circuit, parts = _circuit("display_stress")
+def test_every_display_draws():
+    circuit, parts = _circuit("08_display_test")
     for board in _kinds(parts, "avr"):
-        folder = EXAMPLES / "display_stress"
+        folder = EXAMPLES / "08_display_test"
         board.params["program"].load(folder / board.params["firmware"])
     screens = [parts[f"DS{n}"].params["screen"] for n in range(1, 9)]
     seen = [set() for _ in screens]

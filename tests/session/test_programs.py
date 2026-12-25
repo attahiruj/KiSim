@@ -13,7 +13,7 @@ from kisim.kicad import link
 from kisim.mcu.firmware import FirmwareError
 from kisim.session.app import App, _modified_time
 
-EXAMPLE = Path(__file__).parents[2] / "examples" / "arduino_nightlight"
+EXAMPLE = Path(__file__).parents[2] / "examples" / "06_arduino_night_light"
 CHECK = Path(__file__).parents[1] / "support" / "firmware" / "check.hex"
 FIELD = "KiSim.Firmware"
 pytestmark = [
@@ -29,7 +29,7 @@ def project(tmp_path):
     folder = tmp_path / "nightlight"
     ignore = shutil.ignore_patterns("*.lck", "*.kisim.json", "*.kicad_prl")
     shutil.copytree(EXAMPLE, folder, ignore=ignore)
-    with open_kicad(folder / "arduino_nightlight.kicad_sch") as kicad:
+    with open_kicad(folder / "06_arduino_night_light.kicad_sch") as kicad:
         yield kicad.get_schematic()
 
 
@@ -58,7 +58,7 @@ def test_the_field_names_the_program_and_a_choice_is_kept_at_stop(project):
         assert program.path == inside
     finally:
         app._view.stop()
-    assert board(project).fields[FIELD] == "nightlight/nightlight.ino.hex"
+    assert board(project).fields[FIELD] == "code/nightlight/nightlight.ino.hex"
     app._finish()
     assert board(project).fields[FIELD] == "check.hex"  # so that the project can be moved
     assert project.is_document_modified()  # as one change, for the user to save or undo

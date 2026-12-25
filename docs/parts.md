@@ -11,8 +11,8 @@
 
 While KiSim runs, a small window floats at the top right of the screen. Drag it by its grip.
 
-- **Pause** freezes the run: parts keep their values and clicks only read them. It turns into a
-  green play icon; click it to carry on.
+- **Pause** freezes the run: parts keep their values, and what you click or set meanwhile
+  takes effect when it goes on. It turns into a green play icon; click it to carry on.
 - **Restart** starts again as if just started: switches open, fuses whole, potentiometers back
   where they were set, sources back to their value, and a run over time back to 0 s. Open scopes keep
   their settings.

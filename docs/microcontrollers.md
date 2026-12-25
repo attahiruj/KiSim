@@ -1,7 +1,8 @@
 # Microcontrollers
 
 KiSim runs your own compiled program on a simulated microcontroller, in step with the circuit
-around it. Try `examples/arduino_nightlight` and `examples/arduino_weather`.
+around it. Try `examples/06_arduino_night_light` and
+`examples/07_arduino_weather_station`.
 
 | Symbol | Part |
 |---|---|

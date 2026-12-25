@@ -1,6 +1,8 @@
 """Starting a run and probing, through a headless KiCad 11."""
 
 import pytest
+from kipy.errors import ApiError
+from kipy.proto.common import ApiStatusCode
 from support.kicad import FIXTURE, needs_kicad, open_kicad
 
 from kisim.kicad import link
@@ -496,13 +498,11 @@ def test_a_push_button_comes_up_by_itself(kicad, monkeypatch):
 @pytest.mark.parametrize(
     "name",
     [
-        "dc_parts",
-        "sensors",
-        "arduino_nightlight",
-        "arduino_weather",
-        "arduino_lcd",
-        "arduino_oled",
-        "display_stress",
+        "02_lamp_dimmer_buzzer_fuse",
+        "05_light_temperature_humidity",
+        "06_arduino_night_light",
+        "07_arduino_weather_station",
+        "08_display_test",
     ],
 )
 def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
@@ -515,7 +515,7 @@ def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
     from kisim import native
     from kisim.kicad import symbols
 
-    if name.startswith(("arduino", "display")) and native.library() is None:
+    if name[3:].startswith(("arduino", "display")) and native.library() is None:
         pytest.skip("KiSim's compiled code is not built")
     source = Path(__file__).parents[2] / "examples" / name
     shutil.copytree(source, tmp_path / name, ignore=shutil.ignore_patterns("~*", "*.lck"))
