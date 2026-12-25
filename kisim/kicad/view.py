@@ -24,7 +24,9 @@ finds what was typed there.
 
 The same index is how a double click on a button is kept from opening its field's editor: after
 a click, shield() has KiCad index the part without its buttons and fields, then puts them back
-unindexed, so they show but take no clicks. unshield() makes them clickable again. A double click
+unindexed. KiCad still finds the part a few pixels outside its body, and then tries its fields as
+they are now, so meanwhile the buttons are only drawn, and the part is locked. unshield() makes
+them clickable again. A double click
 on a part that is clicked, such as a switch, is kept from opening its Properties by lock(), as KiCad selects nothing on a
 locked part, though it still selects its fields.
 
@@ -80,13 +82,15 @@ class View:
         self._ahead: dict[str, SchematicSymbolInstance] = {}  # see expect_click()
         self._fetched_at = 0.0  # when those were
         self._bare: list[SchematicSymbolInstance] = []  # as they were, while shield() bares them
+        self._shielded: set[str] = set()
+        self._values: dict[str, dict] = {}  # last given to show, by UUID
 
     def start(self, initial: dict[str, dict] | None = None) -> None:
         """Clean up after an earlier run if needed, then swap in KiSim's drawings."""
         drop_leftover_commit(self._schematic)
         self._second = None
         self._ahead, self._bare = {}, []
-        self._touched, self._locked = [], set()
+        self._touched, self._locked, self._shielded, self._values = [], set(), set(), {}
         self._shown, self._typed, self._corners = {}, {}, {}
         initial = initial or {}
         self._commit = self._schematic.begin_commit()
@@ -102,6 +106,7 @@ class View:
                     continue
                 changed.append(symbol)
                 self._shown[uuid] = self._wanted(uuid, values)
+                self._values[uuid] = values
             if changed:
                 link.update_items(self._schematic, changed)
             self._make_clickable()
@@ -148,9 +153,12 @@ class View:
         if not dressed or uuid not in self._originals:
             return
         # A second click may be a tenth of a second away, so nothing more comes before the update
+        self._shielded.add(uuid)
+        for symbol in dressed:
+            self._note_typed(symbol)  # its fields are about to go
+            self._cover(symbol)
         bare = [SchematicSymbolInstance(proto=symbol.proto) for symbol in dressed]
         for symbol in bare:
-            symbols.without_controls(symbol.proto)
             symbol.definition = self._originals[uuid]
             symbols.hide_fields(symbol.proto)  # the outline KiCad indexes spans them
         self._bare = dressed
@@ -165,9 +173,30 @@ class View:
             link.update_items(self._schematic, self._bare)
             self._bare = []
 
+    def _cover(self, symbol: SchematicSymbolInstance) -> None:
+        """Leave a click nothing to find on a part, but its looks."""
+        symbols.draw_controls(symbol.proto)
+        if symbol.proto.locked != LockedState.LS_LOCKED:  # else the user's own lock stays
+            symbol.proto.locked = LockedState.LS_LOCKED
+            self._locked.add(symbol.id.value)
+
     def unshield(self, uuid: str) -> None:
         self._finish_shield()
-        self._index(self._fetch([uuid]))
+        items = self._fetch([uuid])
+        if uuid in self._shielded and self._commit is not None:
+            self._shielded.discard(uuid)
+            try:
+                for symbol in items:
+                    self._dress(symbol, self._values.get(uuid, {}))
+                    if uuid in self._locked:
+                        symbol.proto.locked = LockedState.LS_UNLOCKED
+                if items:
+                    link.update_items(self._schematic, items)
+            except Exception:
+                self._shielded.add(uuid)  # KiCad was too busy: it is to be tried again
+                raise
+            self._locked.discard(uuid)
+        self._index(items)
 
     def _drop_second(self) -> None:
         if self._second is None:
@@ -211,6 +240,7 @@ class View:
         if uuid not in self._drawn or self._commit is None:
             return  # without the commit, it would stay on the sheet
         self._finish_shield()
+        self._values[uuid] = values
         wanted = self._wanted(uuid, values)
         same = self._shown.get(uuid) == wanted
         if same and not self._may_be_turned(uuid):
@@ -244,7 +274,8 @@ class View:
     def typed(self, look: bool = True) -> dict[tuple[str, int], str]:
         """The settings the user has changed in KiCad itself, in its field editor or Properties
         panel, as the text that is there now, by the part's UUID and the row of buttons. Each is
-        given once, and the part is then redrawn by the next show(). Without `look`, only those already noticed."""
+        given once, and the part is then redrawn by the next show(). Without `look`, only those
+        already noticed."""
         if look and not self._bare:
             adjustable = [u for u in self._shown if self._components[u].kind.adjustable]
             for symbol in self._fetch(adjustable):
@@ -299,6 +330,7 @@ class View:
         self._edited = edited
         self._commit = None
         self._shown = {}
+        self._shielded = set()
 
     def _restore(self, edited: dict[str, SchematicSymbolInstance]) -> None:
         """Put back what the user did to the symbols, and take out anything left of KiSim's."""
@@ -354,6 +386,8 @@ class View:
         if new is None:
             return False
         symbol.definition = SchematicSymbol(proto=new)
+        if symbol.id.value in self._shielded:
+            self._cover(symbol)
         return True
 
     def _drawing(self, symbol: SchematicSymbolInstance, values: dict):

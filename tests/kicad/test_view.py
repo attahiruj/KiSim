@@ -269,10 +269,19 @@ def test_a_shielded_button_shows_but_is_not_indexed(kicad, monkeypatch):
     def buttons():
         return sum(symbols.is_control(f.name) for f in v1().proto.user_fields)
 
+    def drawn():
+        """The texts of the buttons that are only drawn."""
+        texts = []
+        for child in v1().proto.definition.items:
+            if symbols._is(child, "SchematicText") and symbols._is_control(child):
+                texts.append(symbols._unpack(child, symbols.sch.SchematicText).text.text)
+        return texts
+
     view = _view(schematic)
     uuid = v1().id.value
     view.start({uuid: {"v": 5.0, "i": 9e-3, "input": 5.0}})
     fields = [(f.name, f.visible) for f in symbols.fields_of(v1().proto)]
+    locked = v1().proto.locked
     indexed = []
     real = schematic.drop_commit
 
@@ -283,11 +292,15 @@ def test_a_shielded_button_shows_but_is_not_indexed(kicad, monkeypatch):
     monkeypatch.setattr(schematic, "drop_commit", drop)
     view.shield(uuid)
     assert indexed == [(0, False)]  # nothing there for a click to find
-    assert buttons() == 4  # but still on the screen
-    assert [(f.name, f.visible) for f in symbols.fields_of(v1().proto)] == fields
+    assert buttons() == 0  # KiCad looks at the fields as they are now, too: see View
+    assert v1().proto.locked != locked
+    assert sorted(drawn()) == sorted(["−", "5", "V", "+"])  # but still on the screen
     view.show(uuid, {"v": 6.0, "i": 9e-3, "input": 6.0})
+    assert "6" in drawn() and buttons() == 0
     view.unshield(uuid)
     assert indexed[1:] == [(4, True)]
+    assert drawn() == [] and v1().proto.locked == locked
+    assert [(f.name, f.visible) for f in symbols.fields_of(v1().proto)] == fields
     monkeypatch.setattr(schematic, "drop_commit", real)
     view.stop()
     assert schematic.get_as_string() == before

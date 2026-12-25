@@ -582,6 +582,7 @@ def test_each_quantity_of_a_sensor_is_stepped_and_typed_by_itself(monkeypatch):
             assert click("plus", 1) == (25, 51)
             assert click("minus", 0) == (24, 51)
             assert click("plus", 1) == (24, 52)
+            app._view.unshield(dht)  # until then its buttons are only drawn
             [symbol] = app._view._fetch([dht])
             fields = {app._view._parse(f.name): f for f in symbol.proto.user_fields}
             assert fields[dht, "setting", 0].text.text == "24"
@@ -650,6 +651,7 @@ def test_a_setting_typed_in_kicads_own_editor_counts_and_is_stepped_from(kicad, 
         app._tick()
         selected[0] = None
         assert app._inputs[v1] == 6
+        app._view.unshield(v1)  # until then its buttons are only drawn
         app._tick()
         for wrong, role in (("999", "setting"), ("kg", "unit"), ("999", "setting")):
             in_kicad(wrong, role)

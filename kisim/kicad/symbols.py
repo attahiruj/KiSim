@@ -33,6 +33,7 @@ SPENT_COLOR = (150, 150, 150)  # a button that can go no further
 # being saved. A custom property would be plainer, but KiCad 11.0 cannot open a file with one on a
 # symbol's shape.
 MARK = 0.997
+BUTTON_MARK = 0.996  # for text of draw_controls()
 UNSEEN_MARK = (1, 2, 3)
 GLYPH_WIDTH = 0.8  # a generous average character width, in text sizes
 CONTROL_PREFIX = "KiSim.Control."  # names the fields that are an adjustable part's buttons
@@ -285,6 +286,24 @@ def _row(instance, matrix, shown: Row, row: int, centre, width: float, in_column
     return boxes, fields
 
 
+def draw_controls(instance: sch.SchematicSymbolInstance) -> None:
+    """Turn the control fields of `instance`, a symbol instance message, into text drawn on its
+    symbol, in place: it looks the same, but there is no field for a click to find."""
+    m = _matrix(instance.transform)
+    undo = (m[0], m[2], m[1], m[3])  # the transpose undoes a turn or mirror
+    for field in instance.user_fields:
+        if not is_control(field.name):
+            continue
+        item = sch.SchematicText()
+        item.text.CopyFrom(field.text)
+        at = field.text.position
+        x, y = _apply(undo, (at.x_nm - instance.position.x_nm, at.y_nm - instance.position.y_nm))
+        item.text.position.x_nm, item.text.position.y_nm = round(x), round(y)
+        item.text.attributes.color.a = BUTTON_MARK
+        instance.definition.items.add().item.Pack(item)
+    without_controls(instance)
+
+
 def without_controls(instance: sch.SchematicSymbolInstance) -> None:
     """Remove the control fields from `instance`, a symbol instance message, in place."""
     kept = []
@@ -330,6 +349,8 @@ def without_kisim_marks(definition: sch.SchematicSymbol) -> sch.SchematicSymbol 
 
 
 def _is_control(child: sch.SchematicSymbolChild) -> bool:
+    if _is(child, "SchematicText"):
+        return _is_marked(_unpack(child, sch.SchematicText).text.attributes.color, BUTTON_MARK)
     if not _is(child, "SchematicGraphicShape"):
         return False
     shape = _unpack(child, sch.SchematicGraphicShape)
@@ -353,8 +374,8 @@ def _is_readout(child: sch.SchematicSymbolChild) -> bool:
     return _is_marked(text.text.attributes.color)
 
 
-def _is_marked(color: base.Color) -> bool:
-    return abs(color.a - MARK) < 1e-4
+def _is_marked(color: base.Color, mark: float = MARK) -> bool:
+    return abs(color.a - mark) < 1e-4
 
 
 def _outline(children) -> list[tuple[float, float]]:
@@ -366,7 +387,7 @@ def _outline(children) -> list[tuple[float, float]]:
             points += [(pin.position.x_nm, pin.position.y_nm), _inner_end(pin)]
         elif _is(child, "SchematicGraphicShape") and not _is_control(child):
             points += _shape_points(_unpack(child, sch.SchematicGraphicShape).shape)
-        elif _is(child, "SchematicText") and not _is_readout(child):
+        elif _is(child, "SchematicText") and not (_is_readout(child) or _is_control(child)):
             position = _unpack(child, sch.SchematicText).text.position
             points.append((position.x_nm, position.y_nm))
     return points
