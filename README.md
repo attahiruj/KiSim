@@ -82,6 +82,7 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 | `arduino_weather` | An Arduino Uno reading a BME280 over I2C: change the weather, read it on the serial port, and see the bus on the scope |
 | `arduino_lcd` | An Arduino Uno writing the temperature on a 16x2 LCD, with its contrast to turn |
 | `arduino_oled` | An Arduino Uno drawing a voltmeter on an OLED display, with Adafruit's libraries |
+| `display_stress` | A stress test: all eight displays KiSim has, on one sheet, kept busy by four processors. Slower than real time |
 | `sensors` | A night light on a photoresistor, an LM35 and a thermistor to warm and cool, and a DHT11 sending its bits to the scope |
 
 ## Limits

@@ -164,6 +164,8 @@ notes promise:
 - `arduino_weather`: the Uno tells what the BME280 was set to, and lights the LED at frost.
 - `arduino_lcd`: the LCD shows the LM35's temperature, and nothing with the contrast turned away.
 - `arduino_oled`: the bar on the OLED is as long as the potentiometer is turned.
+- `display_stress`: all eight displays keep drawing, and U3 finds it has the small ones. Run it in
+  KiCad after changing how displays are drawn or chips are run: it is the heaviest sheet there is.
 
 The tests find parts by what they are and what they connect to, such as the red LED or the
 button that feeds the buzzer, rather than by reference, so re-annotating a sheet does not break

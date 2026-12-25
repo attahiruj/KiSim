@@ -409,3 +409,33 @@ def test_the_oled_draws_what_the_potentiometer_gives():
         bar_reaches(36)
     finally:
         engine.stop()
+
+
+@pytest.mark.chips
+def test_every_display_draws_in_the_stress_test():
+    circuit, parts = _circuit("display_stress")
+    for board in _kinds(parts, "avr"):
+        folder = EXAMPLES / "display_stress"
+        board.params["program"].load(folder / board.params["firmware"])
+    screens = [parts[f"DS{n}"].params["screen"] for n in range(1, 9)]
+    seen = [set() for _ in screens]
+    engine = TransientEngine(circuit, speed=math.inf)
+    engine.start()
+    try:
+        deadline = time.monotonic() + 30
+        while min(map(len, seen)) < 4:  # different pictures, so each keeps being drawn
+            assert time.monotonic() < deadline, f"too slow: {[len(s) for s in seen]}"
+            time.sleep(0.005)
+            engine.step()
+            for frames, screen in zip(seen, screens):
+                frame = screen.frame
+                if frame is not None and any(
+                    frame.cells if hasattr(frame, "cells") else frame.rows
+                ):
+                    frames.add(frame)
+    finally:
+        engine.stop()
+    last = [screen.frame for screen in screens]
+    assert [len(last[i].cells) for i in (0, 1, 2, 3, 5)] == [32, 32, 80, 32, 80]
+    # U3 was told by its pin 2 that it has the small one
+    assert [len(last[i].rows) for i in (4, 6, 7)] == [64, 32, 64]
