@@ -222,9 +222,87 @@ EXPORT unsigned kisim_avr_serial_out(kisim_avr *k, uint8_t *into, unsigned size)
     return length;
 }
 
+/* --- For a debugger, which sees memory as GDB does: the program from 0, data from DATA */
+
+#define DATA 0x800000
+
+static int at_breakpoint(kisim_avr *k) {
+    int passing = k->passing;
+    k->passing = 0;
+    if (!passing)
+        for (unsigned i = 0; i < k->break_count; i++)
+            if (k->breaks[i] == k->avr->pc)
+                return 1;
+    return 0;
+}
+
+EXPORT int kisim_avr_breaks(kisim_avr *k, const uint32_t *addresses, unsigned count) {
+    if (count > BREAKS)
+        return -1;
+    memcpy(k->breaks, addresses, count * sizeof *addresses);
+    k->break_count = count;
+    return 0;
+}
+
+EXPORT void kisim_avr_stop(kisim_avr *k) {
+    k->stopped = 1;
+    k->stepping = 0;
+}
+
+EXPORT int kisim_avr_stopped(kisim_avr *k) {
+    return k->stopped;
+}
+
+/* Carry on, or only for one instruction */
+EXPORT void kisim_avr_go(kisim_avr *k, int step) {
+    k->stopped = 0;
+    k->stepping = step;
+    k->passing = 1;
+}
+
+EXPORT void kisim_avr_jump(kisim_avr *k, uint32_t address) {
+    if (address < k->avr->flashend)
+        k->avr->pc = address & ~1u;
+}
+
+/* Bytes read, up to `size`. The status register is kept elsewhere while the program runs */
+EXPORT unsigned kisim_avr_peek(kisim_avr *k, uint32_t address, uint8_t *into, unsigned size) {
+    avr_t *avr = k->avr;
+    int data = address >= DATA;
+    uint32_t start = data ? address - DATA : address, end = data ? avr->ramend : avr->flashend;
+    if (start > end)
+        return 0;
+    if (size > end + 1 - start)
+        size = end + 1 - start;
+    memcpy(into, (data ? avr->data : avr->flash) + start, size);
+    if (data && start <= R_SREG && R_SREG < start + size) {
+        uint8_t status = 0;
+        for (int i = 0; i < 8; i++)
+            status |= (avr->sreg[i] != 0) << i;
+        into[R_SREG - start] = status;
+    }
+    return size;
+}
+
+/* Write a byte of data: 0, or -1 where a debugger cannot. Peripherals' registers are left alone,
+   as simavr acts only on what the program itself writes there */
+EXPORT int kisim_avr_poke(kisim_avr *k, uint32_t address, uint8_t byte) {
+    avr_t *avr = k->avr;
+    if (address < DATA || (address -= DATA) > avr->ramend)
+        return -1;
+    if (address == R_SREG)
+        for (int i = 0; i < 8; i++)
+            avr->sreg[i] = byte >> i & 1;
+    else if (address >= 32 && address <= avr->ioend && address != R_SPL && address != R_SPH)
+        return -1;
+    avr->data[address] = byte;
+    return 0;
+}
+
 /* Run until cycle `until`, or just past the first change to a pin. `levels` are each port's
    pins, A to L, as they read; `millivolts` each analog input's; `supply` and `reference` are in
-   millivolts too. Returns 0 at `until`, 1 for a pin change, 2 for a whole byte,
+   millivolts too. Returns 0 at `until`, 1 for a pin change, 2 for a whole byte, 3 when it stops
+   for a debugger. Then its clock stands still, whatever goes on around it, until it is let go.
    -1 if the program crashed. */
 EXPORT int kisim_avr_run(kisim_avr *k, uint64_t until, const uint8_t *levels,
                          const uint16_t *millivolts, unsigned supply, unsigned reference) {
@@ -249,6 +327,18 @@ EXPORT int kisim_avr_run(kisim_avr *k, uint64_t until, const uint8_t *levels,
         }
         if (k->byte_ready)
             return 2;
+        int stepped = 0;
+        if (__builtin_expect(k->stopped || k->stepping || k->break_count, 0)) {
+            if (k->stopped) {
+                k->base = until - avr->cycle;
+                return 0;
+            }
+            if (avr->state == cpu_Running && at_breakpoint(k)) {
+                k->stopped = 1;
+                return 3;
+            }
+            stepped = k->stepping && avr->state == cpu_Running;
+        }
         if (k->in_length && k->uart_ready && !k->typing) {
             k->uart_ready = 0; /* until the program has taken it: nothing typed gets lost */
             k->typing = 1;
@@ -272,6 +362,12 @@ EXPORT int kisim_avr_run(kisim_avr *k, uint64_t until, const uint8_t *levels,
             after_reset(k);
         }
         k->last = avr->cycle;
+        if (stepped) {
+            k->stepping = 0;
+            k->stopped = 1;
+            if (!k->pins_changed)
+                return 3;
+        }
     }
     return 0;
 }

@@ -137,6 +137,11 @@ class Build:
         print(f"KiSim: {self._path.name} does not compile:\n{log}", file=sys.stderr)
         raise FirmwareError(self._complaint(log))
 
+    @property
+    def elf(self) -> Path:
+        """The same program with its names and lines, until close()."""
+        return self._out / f"{self._path.name}.elf"
+
     def close(self) -> None:
         """Stop it if it still runs, and remove what it made."""
         if self._process.poll() is None:

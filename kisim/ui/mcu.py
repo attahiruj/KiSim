@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 
@@ -75,6 +76,7 @@ class McuWindow:
         top.pack(fill="x")
         self.load_button = button(top, "Load program\u2026", self._ask)
         self.reset_button = button(top, "Reset", self._reset)
+        self.debug_button = button(top, "Debug", self._debug)
         tk.Label(top, text=about, bg=BACKGROUND, fg=DIM).pack(side="right")
 
         self._file = tk.Label(window, bg=BACKGROUND, fg=TEXT, anchor="w", justify="left")
@@ -83,6 +85,14 @@ class McuWindow:
         self._state.pack(fill="x", pady=(0, 8))
         for label in (self._file, self._state):
             label.bind("<Configure>", lambda e: e.widget.configure(wraplength=e.width - 4))
+
+        self.command = tk.Entry(  # so that it can be copied
+            window, state="readonly", readonlybackground=SCREEN, fg=TEXT, relief="flat",
+            highlightthickness=0, font="TkFixedFont",
+        )  # fmt: skip
+        for event in ("<FocusIn>", "<ButtonRelease-1>"):  # all of it, as it may not fit
+            self.command.bind(event, lambda _: self.command.select_range(0, "end"))
+        self._command = ""
 
         bottom = tk.Frame(window, bg=BACKGROUND)
         bottom.pack(side="bottom", fill="x", pady=(8, 0))
@@ -176,6 +186,35 @@ class McuWindow:
             self._file.configure(text=file)
         if self._state.cget("text") != state:
             self._state.configure(text=state, fg=color)
+
+        self._show_command()
+
+    def _debug(self) -> None:
+        try:
+            self._program.debug(self._program.debugger is None)
+        except OSError as error:
+            self._failed = f"Cannot debug: {error.strerror}"
+        self._show_status()
+
+    def _show_command(self) -> None:
+        """What to type to debug, while that is on."""
+        server, symbols = self._program.debugger, self._program.symbols
+        command = ""
+        if server is not None:
+            file = f"{shlex.quote(str(symbols))} " if symbols else ""
+            command = f"avr-gdb {file}-ex 'target remote 127.0.0.1:{server.port}'"
+        if command == self._command:
+            return
+        self._command = command
+        self.debug_button.configure(bg=BUTTON_ON if command else BUTTON)
+        self.command.configure(state="normal")
+        self.command.delete(0, "end")
+        self.command.insert(0, command)
+        self.command.configure(state="readonly")
+        if command:
+            self.command.pack(fill="x", pady=(0, 8), ipady=3, after=self._state)
+        else:
+            self.command.pack_forget()
 
     def _ask(self) -> None:
         from tkinter import filedialog

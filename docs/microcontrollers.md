@@ -62,6 +62,26 @@ change you can undo, and the only one a run makes to the sheet. Save the schemat
 
 Closing the window only hides it. Click the part to open it again.
 
+## Debugging
+
+**Debug** in the window lets GDB connect, and shows the command that does, to copy into a terminal. It
+needs `avr-gdb`, which is not among the Arduino IDE's tools: on Debian and Ubuntu it is the package
+`gdb-avr`. Click **Debug** again to end it.
+
+The chip stops when GDB connects. Breakpoints (up to 64), steps, variables, registers and the call stack
+work as ever, and `monitor reset` starts the program again. The rest is as on a real board:
+
+- While the chip is stopped its clock and timers stand still, and its pins stay as they are, but the
+  circuit goes on.
+- The Arduino IDE optimizes programs, so some lines have no code of their own to stop at, and some
+  variables are "optimized out". `volatile` keeps one.
+- GDB can write variables and the processor's registers, but not those of its peripherals. There are no
+  watchpoints.
+
+While KiSim is paused, GDB waits for it. Names and lines come from the `.elf` file: of the sketch
+KiSim compiled, or beside the `.hex` file and named like it. Only programs on your own computer can
+connect.
+
 ## Settings
 
 `KiSim.Clock` is the clock, such as `8MHz`. Left out, it is 16 MHz, or 8 MHz for an ATtiny85. It must

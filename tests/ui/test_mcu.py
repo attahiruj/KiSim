@@ -113,3 +113,20 @@ def test_without_tk_it_does_nothing(tmp_path):
     window.update(1.0)
     window.close()
     assert not window.visible
+
+
+def test_debugging_shows_what_to_type(window, tmp_path):
+    path = tmp_path / "my blink.hex"
+    path.write_text(":00000001FF\n")
+    window._program.path = path
+    update(window)
+    assert not window.command.winfo_manager()
+    window.debug_button.invoke()
+    update(window)
+    port = window._program.debugger.port
+    assert window.command.get() == f"avr-gdb -ex 'target remote 127.0.0.1:{port}'"
+    path.with_suffix(".elf").write_text("")  # as the Arduino IDE puts beside it
+    update(window)
+    assert f"'{path.with_suffix('.elf')}'" in window.command.get()
+    window.debug_button.invoke()
+    assert window._program.debugger is None and not window.command.winfo_manager()

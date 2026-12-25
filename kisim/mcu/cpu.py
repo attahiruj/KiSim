@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from kisim.mcu.firmware import Image
 
 # Why run() came back
-REACHED, PIN_CHANGED, BYTE_SENT, CRASHED = 0, 1, 2, -1
+REACHED, PIN_CHANGED, BYTE_SENT, STOPPED, CRASHED = 0, 1, 2, 3, -1
 
 
 class CpuError(Exception):
@@ -41,7 +41,8 @@ class Cpu:
 
     def run(self, until: int) -> int:
         """Run up to cycle `until`, or to just after the first instruction that changes what a
-        pin does, or sends a whole byte. REACHED, PIN_CHANGED, BYTE_SENT or CRASHED."""
+        pin does, or sends a whole byte. REACHED, PIN_CHANGED, BYTE_SENT, STOPPED
+        for a debugger, or CRASHED."""
         raise NotImplementedError
 
     def changed_pins(self) -> Iterable[tuple[str, bool | None, bool]]:
@@ -70,6 +71,38 @@ class Cpu:
 
     def answer(self, byte: int) -> None:
         """What came back over SPI meanwhile, before the next run()."""
+
+    # Optional: being debugged, see kisim.mcu.gdb. While stopped, run() only lets time pass, as
+    # a real chip's clock stands still while the circuit around it goes on
+
+    def break_at(self, addresses: Iterable[int]) -> bool:
+        """Stop before the instructions at these addresses, and no others. False if too many."""
+        return False
+
+    def halt(self) -> None:
+        """Stop where it is."""
+
+    @property
+    def halted(self) -> bool:
+        return False
+
+    def go(self, step: bool = False) -> None:
+        """Carry on, or only for one instruction."""
+
+    def registers(self) -> bytes:
+        """All of them, in GDB's order for this processor."""
+        return b""
+
+    def set_registers(self, data: bytes) -> None:
+        """All of them at once, as registers() gives them."""
+
+    def peek(self, address: int, size: int) -> bytes:
+        """Memory by GDB's addresses. Shorter, or empty, where there is none."""
+        return b""
+
+    def poke(self, address: int, data: bytes) -> bool:
+        """Write to memory. Whether it could."""
+        return False
 
     def power(self, supply: float, reference: float) -> None:
         """The volts of its supply, and of its analog reference pin."""

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from kisim.logic.model import Model
 from kisim.logic.whole_bytes import i2c_devices, spi_devices
 from kisim.mcu import program as programs
-from kisim.mcu.cpu import BYTE_SENT, CRASHED, PIN_CHANGED, Cpu, CpuError
+from kisim.mcu.cpu import BYTE_SENT, CRASHED, PIN_CHANGED, STOPPED, Cpu, CpuError
 from kisim.mcu.program import Program
 
 LOOK_EVERY = 1e-3  # simulated seconds between looks at what is on the buses
@@ -33,6 +33,8 @@ class McuModel(Model):
         self._timing: set[str] = set()  # pins whose every edge the processor is told the time of
         self._looked: float | None = None  # when it last did, at what is on the buses
         self._held = False  # its reset pin is low
+        self._debugger = None  # the Server that has a hold on it
+        self._resets = 0  # it has asked for
         self.time = self.now  # how far it has run, for the scheduler
         self._started, self._start_cycle = self.time, 0
         self._told: list[float | None] = []  # each wired pin's volts when last passed on
@@ -60,6 +62,8 @@ class McuModel(Model):
         if self._cpu is None:
             self.time = until
             return
+        if program.debugger is not None or self._debugger is not None:
+            self._debug()
         reset = self.pins.get(RESET)
         if reset is not None and reset.connected and not reset.high:
             if not self._held:
@@ -93,6 +97,8 @@ class McuModel(Model):
             self.after(self.time - self.now, lambda: self._apply(changes))
         elif result == BYTE_SENT:
             self.after(self.time - self.now, lambda: self._pass_on(cpu))
+        elif result == STOPPED:
+            program.state = f"Stopped at {cpu.where()} by the debugger"
         elif result == CRASHED:
             program.state = f"Crashed at {cpu.where()}"
             cpu.close()
@@ -131,6 +137,29 @@ class McuModel(Model):
         self._powered = self._looked = None  # so that it is told everything
         self._count_from(self.time)
         program.state = "Running"
+
+    def _debug(self) -> None:
+        program, cpu = self._program, self._cpu
+        server = program.debugger
+        if server is not self._debugger:
+            if server is None:  # closed, whatever GDB was doing
+                cpu.break_at(())
+                if cpu.halted:
+                    cpu.go()
+            else:
+                self._resets = server.resets
+            self._debugger = server
+        if server is not None:
+            server.serve(cpu)
+            if server.resets != self._resets:
+                self._resets = server.resets
+                self._restart()
+        if not self._held:
+            stopped = program.state.startswith("Stopped")
+            if cpu.halted and not stopped:
+                program.state = f"Stopped at {cpu.where()} by the debugger"
+            elif stopped and not cpu.halted:
+                program.state = "Running"
 
     def _restart(self) -> None:
         self._cpu.reset()

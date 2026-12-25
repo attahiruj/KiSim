@@ -14,6 +14,7 @@ from pathlib import Path
 
 from kisim.mcu import firmware, sketch
 from kisim.mcu.firmware import FirmwareError, Image
+from kisim.mcu.gdb import Server
 from kisim.mcu.sketch import Build
 
 SETTLED = 0.5  # seconds a file must stay as it is before it is read again
@@ -30,6 +31,8 @@ class Program:
         compile a sketch for it."""
         self._check, self._compiler = check, compiler
         self._build: Build | None = None
+        self._built: Build | None = None  # the sketch now running, kept for a debugger
+        self.debugger: Server | None = None
         self.path: Path | None = None
         self.image: Image | None = None
         self.loads = 0  # goes up with each program loaded, and each reset asked for
@@ -49,11 +52,12 @@ class Program:
             if self._compiler is None:
                 raise FirmwareError("KiSim cannot compile sketches for this chip: load a .hex file")
             build = self._compiler(path)
-            self.close()
+            self._give_up()
             self._build = build
             self.path, self._seen, self._changing, self.error = path, stamp, None, ""
             return
-        self.close()
+        self._give_up()
+        self._keep_built(None)
         image = firmware.read(path)
         self._check(image)
         self.path, self._seen, self._changing = path, stamp, None
@@ -99,16 +103,46 @@ class Program:
             self._check(image)
             self.image, self.error = image, ""
             self.loads += 1
+            build, self._build = self._build, None
+            self._keep_built(build)
         except FirmwareError as error:
             self.error = str(error)
-        self.close()
+            self._give_up()
         return True
 
-    def close(self) -> None:
-        """Give up on compiling, if it is."""
+    def _give_up(self) -> None:
         build, self._build = self._build, None
         if build is not None:
             build.close()
+
+    def _keep_built(self, build: Build | None) -> None:
+        old, self._built = self._built, build
+        if old is not None:
+            old.close()
+
+    @property
+    def symbols(self) -> Path | None:
+        """The .elf file of the program now running, which tells a debugger its names and lines."""
+        if self._built is not None:
+            return self._built.elf
+        if self.path is None or self.path.suffix.lower() == ".elf":
+            return self.path
+        beside = self.path.with_suffix(".elf")
+        return beside if beside.is_file() else None
+
+    def debug(self, on: bool) -> None:
+        """Let GDB connect, or no longer. Raises OSError if no port is free."""
+        if on and self.debugger is None:
+            self.debugger = Server()
+        elif not on and self.debugger is not None:
+            server, self.debugger = self.debugger, None
+            server.close()
+
+    def close(self) -> None:
+        """Give up on compiling and debugging, and remove what was compiled."""
+        self.debug(False)
+        self._give_up()
+        self._keep_built(None)
 
     def reset(self) -> None:
         """Start the program again, as the chip's reset pin does."""

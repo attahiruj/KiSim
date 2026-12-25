@@ -15,6 +15,7 @@ JOBS = ("SDA", "SCL", "SCK", "MOSI", "MISO",
         *(f"{side}{i}" for i in range(UARTS) for side in ("RXD", "TXD")))  # fmt: skip
 WHOLE_I2C, WHOLE_SPI = 1, 2  # as in native/avr.h
 ELF_AVR = 83
+DATA, STATUS = 0x800000, 0x80005D  # where GDB has data memory, and in it SPL, SPH and SREG
 ELF_ARCHITECTURE = 0x7F  # the bits of an ELF file's flags that say which AVR instructions it uses
 
 
@@ -54,6 +55,13 @@ def _library() -> ctypes.CDLL:
     lib.kisim_avr_pins.argtypes = [pointer]
     lib.kisim_avr_serial_in.argtypes = [pointer, ctypes.c_char_p, ctypes.c_uint]
     lib.kisim_avr_serial_out.argtypes = [pointer, ctypes.c_char_p, ctypes.c_uint]
+    lib.kisim_avr_breaks.argtypes = [pointer, ctypes.c_void_p, ctypes.c_uint]
+    lib.kisim_avr_stop.argtypes = lib.kisim_avr_stopped.argtypes = [pointer]
+    lib.kisim_avr_go.argtypes = [pointer, ctypes.c_int]
+    lib.kisim_avr_jump.argtypes = [pointer, ctypes.c_uint32]
+    lib.kisim_avr_peek.argtypes = [pointer, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint]
+    lib.kisim_avr_peek.restype = ctypes.c_uint
+    lib.kisim_avr_poke.argtypes = [pointer, ctypes.c_uint32, ctypes.c_uint8]
     lib.kisim_avr_run.argtypes = [
         pointer, ctypes.c_uint64, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint,
     ]  # fmt: skip
@@ -173,3 +181,41 @@ class Avr(Cpu):
 
     def where(self):
         return f"0x{self._lib.kisim_avr_pc(self._chip):04x}"
+
+    # --- For a debugger. GDB's registers are r0 to r31, SREG, SP in 2 bytes and PC in 4
+
+    def break_at(self, addresses):
+        wanted = tuple(addresses)
+        array = (ctypes.c_uint32 * len(wanted))(*wanted)
+        return self._lib.kisim_avr_breaks(self._chip, array, len(wanted)) == 0
+
+    def halt(self):
+        self._lib.kisim_avr_stop(self._chip)
+
+    @property
+    def halted(self):
+        return bool(self._lib.kisim_avr_stopped(self._chip))
+
+    def go(self, step=False):
+        self._lib.kisim_avr_go(self._chip, step)
+
+    def registers(self):
+        low, high, status = self.peek(STATUS, 3)
+        pc = self._lib.kisim_avr_pc(self._chip)
+        return self.peek(DATA, 32) + bytes((status, low, high)) + pc.to_bytes(4, "little")
+
+    def set_registers(self, data):
+        self.poke(DATA, data[:32])
+        self.poke(STATUS, bytes((data[33], data[34], data[32])))
+        self._lib.kisim_avr_jump(self._chip, int.from_bytes(data[35:39], "little"))
+
+    def peek(self, address, size):
+        size = min(size, len(self._buffer))
+        found = self._lib.kisim_avr_peek(self._chip, address, self._buffer, size)
+        return self._buffer.raw[:found]
+
+    def poke(self, address, data):
+        return all(
+            self._lib.kisim_avr_poke(self._chip, address + i, byte) == 0
+            for i, byte in enumerate(data)
+        )

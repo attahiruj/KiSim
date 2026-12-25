@@ -81,7 +81,14 @@ def test_a_sketch_is_compiled_for_the_part_and_run(blink):
     assert program.image is not None and program.loads == 1 and not program.error
     asked = _asked()
     assert asked[asked.index("--fqbn") + 1] == "arduino:avr:uno"
-    assert not Path(asked[asked.index("--output-dir") + 1]).exists()  # it cleans up
+    made = Path(asked[asked.index("--output-dir") + 1])
+    assert program.symbols == made / "blink.ino.elf"  # there while it runs, for a debugger
+    program.load(blink)
+    _finish(program)
+    assert not made.exists() and program.symbols.parent.exists()
+    made = program.symbols.parent
+    program.close()
+    assert not made.exists()
 
 
 @pytest.mark.parametrize(

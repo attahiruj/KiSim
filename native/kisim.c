@@ -4,7 +4,7 @@
 #include "kisim.h"
 
 /* Raise with every change to what Python calls, in kisim/native.py too */
-#define VERSION 3
+#define VERSION 4
 
 EXPORT int kisim_version(void) {
     return VERSION;

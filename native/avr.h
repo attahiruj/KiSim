@@ -15,6 +15,7 @@
 #define EDGES 256  /* on a serial pin, not looked at yet: many times what comes in LATE */
 #define LATE 100000 /* a second divided by this: how late an edge may be told of. See APART in
                        kisim/logic/scheduler.py */
+#define BREAKS 64
 #define WAITING 16 /* bytes on their way to a serial pin; a real one holds 2 */
 
 /* The jobs a pin may have, as kisim/mcu/avr.py numbers them */
@@ -71,6 +72,9 @@ struct kisim_avr {
     uint8_t levels[PORTS];
     uint16_t millivolts[ANALOG];
     avr_irq_t *port_irq[PORTS], *adc_irq[ANALOG], *uart_in;
+    int stopped, stepping, passing; /* for a debugger. passing: go past a breakpoint it is at */
+    uint32_t breaks[BREAKS];      /* addresses in bytes */
+    unsigned break_count;
     int uart_ready, typing;
     uint8_t out[OUT_SIZE], in[IN_SIZE];
     unsigned out_length, in_start, in_length;
