@@ -52,8 +52,8 @@ what to fix.
 - **Set what sensors sense**: − and + change the temperature or light of LM35, TMP36 and MCP9700
   sensors, thermistors and photoresistors, and of digital sensors that a microcontroller reads: DHT11,
   DHT22, BME280, BMP280, TMP102, LM75 and DS18B20.
-- **Run your own program** on an Arduino Uno or Nano, or an ATmega328P: click it during a run, load
-  your sketch or a compiled `.hex` file, use its serial monitor, and debug it with GDB. See
+- **Run your own program** on an Arduino Uno or Nano, or a bare ATmega328P, ATmega2560 or ATtiny85:
+  click it during a run, load your sketch or a compiled `.hex` file, use its serial monitor, and debug it with GDB. See
   [docs/microcontrollers.md](https://github.com/attahiruj/KiSim/blob/main/docs/microcontrollers.md).
 - **See displays as they are**: character LCDs and OLEDs show their module on the sheet, with every
   dot your program draws. See

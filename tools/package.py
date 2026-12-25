@@ -41,7 +41,9 @@ DESCRIPTION_FULL = """\
 Interactive circuit simulator for the KiCad schematic editor, using ngspice.
 
 - Switches, buttons, potentiometers and adjustable sources can be operated during simulation
-- Arduino Uno and Nano run your own compiled sketch, with a serial monitor
+- Arduino Uno and Nano run your own sketch, with a serial monitor and GDB (Linux x86-64)
+- Temperature, humidity, pressure and light sensors to set by hand, and I2C, SPI and 1-Wire buses
+- Character LCDs and OLEDs drawn on the sheet as your program writes them
 - LEDs, lamps, buzzers and fuses show their state; parts show voltages and currents
 - Oscilloscope symbol: up to 8 channels, triggers, cursors, measurements, math, XY, CSV export
 - Supports standard KiCad library parts
