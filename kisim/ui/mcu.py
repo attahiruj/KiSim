@@ -10,6 +10,7 @@ from __future__ import annotations
 import codecs
 import contextlib
 import shlex
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -26,6 +27,7 @@ BUTTON_ON = "#4f6b84"
 GOOD, BAD = "#5ee08a", "#ffb86b"
 MOST_LINES = 5000  # kept in the serial monitor
 UPDATE_EVERY = 0.05  # seconds
+SETTLING = 0.5  # seconds for a window just shown to find its size
 ENDINGS = {"New line": b"\n", "No line ending": b"", "CR and LF": b"\r\n"}
 HINT = (
     "Choose an Arduino sketch (.ino), which KiSim compiles if you have the Arduino IDE 2 or"
@@ -47,6 +49,7 @@ class McuWindow:
         self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self._updated = 0.0
         self._follow = True  # whether the serial monitor keeps its last line in view
+        self._shown_at = 0.0
         self._loads = program.loads
         self._window = None
         if master is not None:
@@ -123,6 +126,7 @@ class McuWindow:
         )  # fmt: skip
         self._text.pack(side="left", fill="both", expand=True)
         scroll.configure(command=self._text.yview)
+        self._text.bind("<Configure>", lambda _: self._settle())
 
     # --- For the main loop
 
@@ -134,8 +138,13 @@ class McuWindow:
         if self._window is not None:
             self._window.deiconify()
             self._window.lift()
-            if self._follow:
-                self._text.see("end")
+            self._shown_at = time.monotonic()
+            self._settle()
+
+    def _settle(self) -> None:
+        """Keep the last line in view while the window, just shown, finds its size."""
+        if self._follow and time.monotonic() - self._shown_at < SETTLING:
+            self._text.see("end")
 
     def hide(self) -> None:
         if self._window is not None:

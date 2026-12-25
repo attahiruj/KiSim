@@ -4,6 +4,8 @@ Reads the .kicad_sym files of an installed KiCad. Set KICAD_SYMBOL_DIR if they a
 usual place; skipped without them.
 """
 
+from __future__ import annotations
+
 import itertools
 import os
 import re

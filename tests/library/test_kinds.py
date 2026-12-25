@@ -21,7 +21,7 @@ IDS = [kind.role for kind in KINDS]
 
 def _params(kind: Kind) -> dict:
     """Plausible params for kinds whose drawing or input reads them."""
-    if isinstance(kind, Sensor | DcSource):
+    if isinstance(kind, (Sensor, DcSource)):
         return checks.example(kind, min(kind.stock))[1]
     return {
         "color": "red", "vf": 2.0, "latches": False, "ohms": 1.0, "volts": 1.0, "amps": 1.0,
