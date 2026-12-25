@@ -109,7 +109,7 @@ def test_the_lamp_dims_with_the_light_and_its_button_works(project):
 
     def lamp():
         """How bright the LED is drawn, the mean over the last PWM periods."""
-        run(0.7)  # its glow takes a moment to fade
+        run(0.4)
         return engine.read()[parts["D1"].uuid]["glow"]
 
     engine.start()

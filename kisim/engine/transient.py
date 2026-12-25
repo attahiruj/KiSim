@@ -34,6 +34,10 @@ DEFAULT_STEP = 1e-4  # seconds; the largest step ngspice takes when nothing sets
 SMALLEST_STEP = 1e-9
 STEPS_PER_PERIOD = 50  # at least, for the fastest part's period
 STOP_TIME = 1e7  # simulated seconds; a run never gets there
+# ngspice's own is 0.5, with which the current of an LED just switched off flips between + and - at
+# each step for up to a second, so it seems to glow. A little less ends that within milliseconds, and
+# costs a lossless LC circuit 0.4 % of its swing in ten cycles.
+DAMPING = 0.499
 SNAPSHOT_WAIT = 0.2  # seconds step() waits for ngspice's next time step
 LONGEST_SLEEP = 0.02  # seconds ngspice's thread sleeps at once while ahead of real time
 LONGEST_LAG = 0.25  # seconds the simulation may fall behind real time before it stops catching up
@@ -261,7 +265,12 @@ class TransientEngine:
         if self._cosim is not None:
             lines += self._cosim.netlist(self._nodes)
         # Keep nothing in ngspice's memory: every step comes through _receive instead
-        lines += [".save none", f".tran {step} {STOP_TIME:g} 0 {step}", ".end"]
+        lines += [
+            f".options xmu={DAMPING}",
+            ".save none",
+            f".tran {step} {STOP_TIME:g} 0 {step}",
+            ".end",
+        ]
         self._spice.load(lines)
         for uuid, state in self._states.items():
             i = self._index[uuid]
