@@ -50,6 +50,7 @@ from kisim.circuit.model import Component
 from kisim.kicad import link, pictures, symbols
 
 TURNED_EVERY = 1.0  # seconds
+AHEAD_FOR = 0.5  # seconds what expect_click() fetched is good for
 
 
 class View:
@@ -76,6 +77,7 @@ class View:
         self._touched: list[str] = []  # UUIDs of other symbols changed in the commit, by lock()
         self._locked: set[str] = set()
         self._ahead: dict[str, SchematicSymbolInstance] = {}  # see expect_click()
+        self._fetched_at = 0.0  # when those were
         self._bare: list[SchematicSymbolInstance] = []  # as they were, while shield() bares them
 
     def start(self, initial: dict[str, dict] | None = None) -> None:
@@ -127,14 +129,20 @@ class View:
     def expect_click(self) -> None:
         """The mouse button went down: fetch what shield() needs, so that a click on one of
         KiSim's buttons has less to wait for once the mouse button is up."""
+        self._ahead = {}
         adjustable = [u for u in self._shown if self._components[u].kind.adjustable]
         found = self._fetch(adjustable) if adjustable and not self._bare else []
+        self._fetched_at = time.monotonic()
         self._ahead = {symbol.id.value: symbol for symbol in found}
 
     def shield(self, uuid: str) -> None:
         """Keep showing the part's buttons, but let no click reach them, until unshield()."""
+        if self._commit is None:
+            return
         self._finish_shield()
         ahead, self._ahead = self._ahead, {}
+        if time.monotonic() - self._fetched_at > AHEAD_FOR:
+            ahead = {}  # from an earlier press: the user may have moved the part since
         dressed = [ahead[uuid]] if uuid in ahead else self._fetch([uuid])
         if not dressed or uuid not in self._originals:
             return
@@ -174,6 +182,8 @@ class View:
     def lock(self, uuid: str, symbol: SchematicSymbolInstance | None = None) -> None:
         """Keep clicks from reaching the part itself, until unlock(). Give the `symbol` if KiCad
         has just sent it, as asking for it again takes time that a double click does not leave."""
+        if self._commit is None:
+            return
         for symbol in self._fetch([uuid]) if symbol is None else [symbol]:
             if symbol.proto.locked == LockedState.LS_LOCKED:
                 return  # the user's own lock stays
@@ -197,8 +207,8 @@ class View:
         Does nothing if they are already shown, so it is cheap to call often. If KiCad is
         busy it raises, and the next call tries again.
         """
-        if uuid not in self._drawn:
-            return
+        if uuid not in self._drawn or self._commit is None:
+            return  # without the commit, it would stay on the sheet
         self._finish_shield()
         wanted = self._wanted(uuid, values)
         same = self._shown.get(uuid) == wanted

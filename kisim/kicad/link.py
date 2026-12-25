@@ -98,7 +98,12 @@ def set_fields(schematic: Schematic, values: dict[str, dict[str, str]], message:
     KiCad's history. Those a symbol lacks are added, hidden."""
     if not values:
         return
-    symbols = schematic.get_items_by_id([KIID(value=uuid) for uuid in values])
+    try:
+        symbols = schematic.get_items_by_id([KIID(value=uuid) for uuid in values])
+    except ApiError as error:
+        if error.code == ApiStatusCode.AS_BAD_REQUEST:
+            return  # they have all been deleted
+        raise
     for symbol in symbols:
         for name, value in values.get(symbol.id.value, {}).items():
             there = [f for f in symbol.proto.user_fields if f.name == name]

@@ -3,6 +3,7 @@ those that change, their windows, and which choices are still to be kept in the 
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -39,7 +40,10 @@ class Programs:
     def find(self, text: str) -> Path:
         """The file a KiSim.Firmware field means."""
         text = text.replace(PROJECT, str(self._folder))
-        return self._folder / Path(text).expanduser()
+        path = Path(text)
+        with contextlib.suppress(RuntimeError):  # ~ of a user there is not
+            path = path.expanduser()
+        return self._folder / path
 
     def write(self, path: Path) -> str:
         """The field for a file: relative within the project, so that it can be moved."""

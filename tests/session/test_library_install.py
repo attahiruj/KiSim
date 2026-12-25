@@ -17,7 +17,9 @@ def test_kisim_adds_its_library_to_kicads_global_table(tmp_path, monkeypatch):
             table.parent.mkdir(exist_ok=True)
             table.write_text("(sym_lib_table\n\t(version 7)\n)\n")
         assert libraries.ensure(kicad)
-        assert libraries.LIBRARY.as_posix() in table.read_text()
+        assert (
+            libraries.PLUGIN / "resources" / "symbols" / libraries.FILE
+        ).as_posix() in table.read_text()
         assert not libraries.ensure(kicad)  # once only
 
 

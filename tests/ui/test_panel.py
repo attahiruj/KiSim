@@ -84,6 +84,8 @@ def test_the_settings_section_changes_the_settings_and_says_what_changed():
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
 def test_a_long_message_wraps_instead_of_widening_the_window():
     panel = Panel(on_pause=lambda: None, on_stop=lambda: None, on_restart=lambda: None)
+    if panel.root is None:
+        pytest.skip("Tk cannot open the display")
     try:
         panel.update(paused=False)
         width, height = panel.root.winfo_width(), panel.root.winfo_height()

@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import dataclasses
+import re
 import signal
 import sys
 import time
@@ -19,7 +20,7 @@ from kisim.engine import Engine, EngineError
 from kisim.engine.cosim import has_chips
 from kisim.engine.ngspice import initial_inputs
 from kisim.engine.transient import TransientEngine, step_for
-from kisim.kicad import link
+from kisim.kicad import link, symbols
 from kisim.kicad.view import View, drop_leftover_commit
 from kisim.scope import channels as scope_channels
 from kisim.scope import settings as scope_settings
@@ -61,7 +62,7 @@ class App:
     def __init__(self, schematic):
         self._schematic = schematic
         self._file = link.schematic_path(schematic)
-        self.state_path = self._file.with_suffix(".kisim.json")
+        self.state_path = state.path_for(self._file)
 
         snapshot = link.read(schematic)
         additions = convert.missing_fields(snapshot.parts)
@@ -147,30 +148,31 @@ class App:
             signal.signal(getattr(signal, name), lambda *_: setattr(self, "_stopping", True))
 
         self._patiently(lambda: self._view.start(self._parts))
-        self._saved_at = _modified_time(self._file)
-        self._write_state(running=True)
-        if self._run_settings.start_paused:
-            self._wait_for_play()
-        panel = self._panel = Panel(
-            on_pause=self._toggle_pause,
-            on_stop=lambda: setattr(self, "_stopping", True),
-            on_restart=lambda: setattr(self, "_restarting", True),
-            settings=self._run_settings,
-            on_settings=self._settings_changed,
-            timed=self._circuit.timed,
-            current_step=lambda: self._engine.max_step if self._circuit.timed else 0.0,
-        )
-        self._root = panel.root
-        if self._circuit.timed:
-            # ngspice's thread needs Python for every step; let it in often
-            sys.setswitchinterval(0.0005)
-            self._open_scopes(panel.root)
-            self._programs.open(panel.root)
-            self._engine.start()
-            if self._ready:
-                self._engine.pause()  # at once, rather than at the first tick
+        panel = None
         try:
-            while not self._stopping and not state.should_stop(self.state_path, self._session):
+            self._saved_at = _modified_time(self._file)
+            self._write_state(running=True)
+            if self._run_settings.start_paused:
+                self._wait_for_play()
+            panel = self._panel = Panel(
+                on_pause=self._toggle_pause,
+                on_stop=lambda: setattr(self, "_stopping", True),
+                on_restart=lambda: setattr(self, "_restarting", True),
+                settings=self._run_settings,
+                on_settings=self._settings_changed,
+                timed=self._circuit.timed,
+                current_step=lambda: self._engine.max_step if self._circuit.timed else 0.0,
+            )
+            self._root = panel.root
+            if self._circuit.timed:
+                # ngspice's thread needs Python for every step; let it in often
+                sys.setswitchinterval(0.0005)
+                self._open_scopes(panel.root)
+                self._programs.open(panel.root)
+                self._engine.start()
+                if self._ready:
+                    self._engine.pause()  # at once, rather than at the first tick
+            while not self._stopping and not self._asked_to_stop():
                 if self._restarting:
                     self._patiently(self.restart)
                 self._patiently(self._tick, tries=1)
@@ -187,12 +189,12 @@ class App:
             if self._is_replaced():
                 return  # the newer KiSim has already cleaned up
             self._patiently(self._view.stop)
-            self._patiently(self._finish)
+            self._finish()
         except ConnectionError:
             pass  # KiCad closed, and took the unsaved live values with it
         except Exception:
             with contextlib.suppress(Exception):  # the first error is the one to report
-                self._view.stop()
+                self._patiently(self._view.stop)
             raise
         finally:
             self._close_scopes()
@@ -202,7 +204,8 @@ class App:
                 self._taps.close()
             if self._circuit.timed:
                 self._engine.stop()
-            panel.close()
+            if panel is not None:
+                panel.close()
             if not self._is_replaced():
                 self._write_state(running=False)
 
@@ -408,7 +411,11 @@ class App:
 
     def _adjust(self, uuid: str, steps: int) -> None:
         """Step an adjustable part's setting, and show it at once, even between redraws."""
-        self._take_typed()  # so that the step is from there
+        try:
+            self._take_typed()  # so that the step is from there
+        except ApiError as error:
+            if not link.is_busy(error):
+                raise  # else the step counts all the same
         component = self._components[uuid]
         self._inputs[uuid] = component.kind.adjust(self._inputs[uuid], steps, component.params)
         self._changed(uuid)
@@ -504,8 +511,8 @@ class App:
         self._presses = {}
         self._failure = ""
         self._solve()
-        for uuid, values in self._parts.items():
-            self._view.show(uuid, values)
+        self._redrawn_at = 0.0  # the next tick shows it
+        self._to_show.clear()
         self._write_state(running=True)
 
     def probe_reading(self) -> str:
@@ -529,11 +536,15 @@ class App:
 
     @property
     def _paused(self) -> bool:
-        return self._own_pause or state.is_paused(self.state_path)
+        return self._own_pause or (self._state_written and state.is_paused(self.state_path))
 
     def _toggle_pause(self) -> None:
         try:
-            if not self._own_pause and state.toggle_pause(self.state_path) is not None:
+            if (
+                not self._own_pause
+                and self._state_written
+                and state.toggle_pause(self.state_path) is not None
+            ):
                 return
         except OSError:
             pass
@@ -596,6 +607,8 @@ class App:
 
             def changed(settings, component=component):
                 scope_settings.save(self._scope_key(component), settings)
+                if component.uuid not in self._scopes or self._run_settings.step:
+                    return  # it is being closed, or the step was chosen by hand
                 if not settings.running:
                     return  # a held screen zooms what was recorded; no need for smaller steps
                 if engine.ensure_step(settings.time_per_div * DIVISIONS_X / self._steps_per_screen):
@@ -604,6 +617,7 @@ class App:
                         f" {component.reference}'s time base",
                         file=sys.stderr,
                     )
+                    self._failure = ""
 
             self._scopes[component.uuid] = ScopeWindow(
                 root,
@@ -618,9 +632,9 @@ class App:
             )
 
     def _close_scopes(self) -> None:
-        for scope in self._scopes.values():
+        closing, self._scopes = self._scopes, {}
+        for scope in closing.values():
             scope.close()
-        self._scopes = {}
 
     def _follow_pause(self, paused: bool) -> None:
         if paused and not self._engine.paused:
@@ -642,10 +656,10 @@ class App:
 
     def _finish(self) -> None:
         """Once the schematic is as it was: keep the programs chosen, and clean its file."""
-        clean = self._was_saved() and not self._schematic.is_document_modified()
-        self._keep_programs()
-        if clean:
-            self._schematic.save()
+        edited = self._patiently(self._schematic.is_document_modified)
+        self._patiently(self._keep_programs)
+        if self._was_saved() and not edited:
+            self._patiently(self._schematic.save)
 
     def _keep_programs(self) -> None:
         """Write the programs chosen during the run to their symbols. Only while the view is
@@ -676,7 +690,17 @@ class App:
             self._parts[uuid]["input"] = value
 
     def _was_saved(self) -> bool:
-        return _modified_time(self._file) != self._saved_at
+        """Whether KiCad has saved the sheet during the run, with KiSim's drawings on it."""
+        saved = _modified_time(self._file)
+        if saved == self._saved_at:
+            return False
+        if any(component.kind.adjustable for component in self._components.values()):
+            with contextlib.suppress(OSError):
+                text = self._file.read_text(errors="replace")
+                if symbols.CONTROL_PREFIX not in text and not re.search(r"\(sheet\s", text):
+                    self._saved_at = saved  # another program changed the file: leave it be
+                    return False
+        return True
 
     def _clean_saved_file(self) -> None:
         """The user saved during the run, so the file holds live values. Save it again without.
@@ -686,26 +710,31 @@ class App:
         """
         if self._schematic.is_document_modified():
             return
-        self._view.stop()
-        self._keep_programs()
-        self._schematic.save()
+        # All of it or nothing: to leave off halfway would let the next tick draw on the sheet itself
+        self._patiently(self._view.stop)
+        self._patiently(self._keep_programs)
+        self._patiently(self._schematic.save)
         self._saved_at = _modified_time(self._file)
-        self._view.start(self._parts)
+        self._patiently(lambda: self._view.start(self._parts))
 
     def _write_state(self, running: bool) -> None:
         if running and self._state_written and state.should_stop(self.state_path, self._session):
             return  # leave the request to stop, which the main loop is about to see
         try:
             # Keep a pause that the Pause button set since the last write
-            paused = running and state.is_paused(self.state_path)
+            paused = running and self._state_written and state.is_paused(self.state_path)
             state.write(self.state_path, self._session, running, self._parts, paused)
             self._state_written = True
         except OSError:
             pass  # a read-only project can still be simulated
 
+    def _asked_to_stop(self) -> bool:
+        # A file that could not be written is an earlier run's, and says nothing of this one
+        return self._state_written and state.should_stop(self.state_path, self._session)
+
     def _is_replaced(self) -> bool:
         data = state.read(self.state_path)
-        return data is not None and data.get("session") != self._session
+        return self._state_written and data is not None and data.get("session") != self._session
 
     def _patiently(self, action, tries: int = 0) -> None:
         """Run an action, waiting while KiCad is busy. With `tries`, give up quietly instead."""

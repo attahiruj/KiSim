@@ -331,7 +331,7 @@ class ScopeWindow:
         if now - self._last_measure >= MEASURE_INTERVAL:
             self._last_measure = now
             self._measure(frame)
-        self._show_status(frame)
+        self._show_status()
 
     def _fit_new(self, frame: Frame | None) -> None:
         """Give channels larger scales until their traces fit the screen, as long as the user has
@@ -1424,7 +1424,7 @@ class ScopeWindow:
             else:
                 canvas.itemconfigure(item, state="hidden")
         if not self.settings.xy:
-            self._draw_marks(frame, span)
+            self._draw_marks(frame)
         self._draw_scale(frame, span)
         self._show_pointer()
         if not frame or not frame.times:
@@ -1455,7 +1455,7 @@ class ScopeWindow:
     def _level_y(self, source: str) -> float:
         return _clamp(self._y(self.settings.trigger_level, source), 7, self._size[1] - 7)
 
-    def _draw_marks(self, frame: Frame | None, span: float) -> None:
+    def _draw_marks(self, frame: Frame | None) -> None:
         canvas = self._canvas
         width, _ = self._size
         s = self.settings
@@ -1601,7 +1601,7 @@ class ScopeWindow:
         frame = self.display.frame
         return frame.status if frame else ("Waiting" if self.settings.running else STOPPED)
 
-    def _show_status(self, frame: Frame | None) -> None:
+    def _show_status(self) -> None:
         status = self._status_text()
         self._widgets["status"].configure(
             text=f"\u25cf {status}", fg=STATUS_COLORS.get(status, "#ff8a7a")
@@ -1840,7 +1840,7 @@ class ScopeWindow:
         if self._window is None or self.settings.xy:
             return
         self._canvas.delete("marks")
-        self._draw_marks(self.display.frame, self.settings.time_per_div * DIVISIONS_X)
+        self._draw_marks(self.display.frame)
         if measure:
             self._measure(self.display.frame)
 
@@ -1856,8 +1856,12 @@ class ScopeWindow:
             filetypes=[("CSV", "*.csv")], initialfile="scope.csv",
         )  # fmt: skip
         if path:
-            write_csv(path, frame)
-            self._note(f"Saved {path}")
+            try:
+                write_csv(path, frame)
+            except OSError as error:
+                self._note(f"Cannot write {path}: {error.strerror}")
+            else:
+                self._note(f"Saved {path}")
 
     def _save_geometry(self) -> None:
         with contextlib.suppress(Exception):  # already gone with Tk

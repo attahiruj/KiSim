@@ -30,7 +30,14 @@ def start() -> int:
     except (ModelError, EngineError) as error:
         print(f"KiSim cannot simulate this schematic:\n{error}", file=sys.stderr)
         return 1
-    except (ApiError, ConnectionError) as error:
+    except ApiError as error:
+        if "ISC_NONEXISTENT" in str(error):
+            print("KiSim cannot simulate parts on sub-sheets yet: put them on the root sheet, or "
+                  "exclude them from simulation in their Properties.", file=sys.stderr)  # fmt: skip
+        else:
+            print(f"KiSim had to stop, as KiCad refused: {error}", file=sys.stderr)
+        return 1
+    except ConnectionError as error:
         print(f"KiSim lost contact with KiCad: {error}", file=sys.stderr)
         return 1
     return 0
@@ -109,7 +116,7 @@ def _state_path() -> Path | None:
     """The open schematic's state file, or None after saying why KiCad could not be reached."""
     try:
         with link.connect() as kicad:
-            return link.schematic_path(kicad.get_schematic()).with_suffix(".kisim.json")
+            return state.path_for(link.schematic_path(kicad.get_schematic()))
     except (ApiError, ConnectionError) as error:
         print(f"KiSim could not reach KiCad: {error}", file=sys.stderr)
         return None

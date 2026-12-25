@@ -1,15 +1,27 @@
-"""Read and write <project>.kisim.json, which holds live simulation data.
+"""Read and write <project>.kisim.json, which holds live simulation data. For a project in a folder
+that cannot be written to, it is in the user's settings folder.
 
 Nothing here is needed to simulate, so a missing or damaged file is never an error.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
 
 VERSION = 1
+
+
+def path_for(schematic: Path) -> Path:
+    """Where the state of a run of this schematic is kept."""
+    if os.access(schematic.parent, os.W_OK):
+        return schematic.with_suffix(".kisim.json")
+    from kisim.ui.panel import settings_path
+
+    name = hashlib.sha256(str(schematic).encode()).hexdigest()[:16]
+    return settings_path().with_name("runs") / f"{name}.kisim.json"
 
 
 def write(
@@ -27,6 +39,7 @@ def write(
 
 
 def _store(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps(data, indent=2) + "\n")
     os.replace(temporary, path)

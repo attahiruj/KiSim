@@ -647,3 +647,72 @@ def test_slow_redraws_let_clicks_through_and_go_on_where_they_were(monkeypatch):
     assert not app._redraw() and app._redraw() and shown == list("abcde") * 2
     app._redrawn_at = now[0]
     assert not app._redraw() and len(shown) == 10  # and now it is not
+
+
+def _busy_once(monkeypatch, target, name):
+    """Have KiCad refuse the next call of `name`, as while one of its windows is open."""
+    real, left = getattr(target, name), [1]
+
+    def call(*args, **kwargs):
+        if left[0]:
+            left[0] = 0
+            raise ApiError("busy", code=ApiStatusCode.AS_BUSY)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, call)
+
+
+@pytest.mark.parametrize("step", ["stop", "save", "start"])
+def test_cleaning_a_saved_file_is_finished_however_busy_kicad_is(kicad, monkeypatch, step):
+    schematic = kicad.get_schematic()
+    app = App(schematic)
+    _select(monkeypatch, lambda _s: None)
+    before = {s.id.value: s.definition.proto for s in schematic.get_symbols()}
+    app._saved_at = 0
+    app._view.start(app._parts)
+    schematic.save()
+    assert "KiSim.Control" in app._file.read_text()
+    _busy_once(monkeypatch, schematic if step == "save" else app._view, step)
+    app._patiently(app._tick, tries=1)
+    assert "KiSim.Control" not in app._file.read_text()
+    app._view.stop()
+    assert {s.id.value: s.definition.proto for s in schematic.get_symbols()} == before
+
+
+def test_a_file_another_program_changed_is_left_alone(kicad, monkeypatch):
+    app = App(kicad.get_schematic())
+    _select(monkeypatch, lambda _s: None)
+    app._saved_at = 0
+    app._view.start(app._parts)
+    text = app._file.read_text() + "\n"
+    app._file.write_text(text)
+    try:
+        app._tick()
+    finally:
+        app._view.stop()
+    app._finish()
+    assert app._file.read_text() == text
+
+
+def test_nothing_is_drawn_on_the_sheet_itself(kicad):
+    schematic = kicad.get_schematic()
+    app = App(schematic)
+    app._view.start(app._parts)
+    app._view.stop()
+    before = [s.proto for s in schematic.get_symbols()]
+    for uuid, values in app._parts.items():
+        app._view.show(uuid, {**values, "input": True, "glow": 1.0})
+        app._view.lock(uuid)
+        app._view.shield(uuid)
+    assert [s.proto for s in schematic.get_symbols()] == before
+
+
+def test_a_run_does_not_take_over_the_pause_of_one_that_was_killed(kicad):
+    from kisim.session import state
+
+    app = App(kicad.get_schematic())
+    state.write(app.state_path, "an earlier run", True, {}, paused=True)
+    assert not app._paused and not app._asked_to_stop() and not app._is_replaced()
+    app._write_state(running=True)
+    assert not app._paused
+    app._write_state(running=False)

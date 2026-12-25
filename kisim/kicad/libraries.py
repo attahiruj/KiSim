@@ -33,12 +33,10 @@ FILE = "KiSim.kicad_sym"
 PACKAGE = "dev.kisim.kisim"  # plugin.json's identifier, and the PCM package's
 FOLDER = PACKAGE.replace(".", "_")  # the PCM's folder for it
 PLUGIN = Path(__file__).resolve().parents[2]
-LIBRARY = PLUGIN / "resources" / "symbols" / FILE
 MARK = "added by the KiSim plugin"
 DESCRIPTION = f"KiSim simulation parts, such as the oscilloscope ({MARK})"
 
 _ROW = re.compile(r'^[ \t]*\(lib \(name "?' + NICKNAME + r'"?\).*\n?', re.MULTILINE)
-_URI = re.compile(r'\(uri "((?:[^"\\]|\\.)*)"\)')
 
 
 def _quote(text: str) -> str:

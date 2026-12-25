@@ -47,3 +47,18 @@ def test_pause_toggles_only_while_running(tmp_path):
     assert not state.is_paused(path)
     state.write(path, "me", False, {})
     assert state.toggle_pause(path) is None
+
+
+def test_a_project_that_cannot_be_written_keeps_its_state_in_the_settings_folder(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    sheet = tmp_path / "project" / "p.kicad_sch"
+    sheet.parent.mkdir()
+    assert state.path_for(sheet) == sheet.with_suffix(".kisim.json")
+    monkeypatch.setattr(state.os, "access", lambda *_: False)
+    path = state.path_for(sheet)
+    assert path != state.path_for(sheet.with_name("q.kicad_sch"))
+    assert sheet.parent not in path.parents
+    state.write(path, "s", True, {})
+    assert state.is_active(path)
