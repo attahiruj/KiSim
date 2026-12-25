@@ -295,4 +295,12 @@ def test_bytes_sent_whole_arrive_when_those_sent_over_the_pins_do(monkeypatch):
     whole.clear()
     monkeypatch.setattr(mcu, "i2c_devices", lambda *pins: None)
     monkeypatch.setattr(mcu, "spi_devices", lambda *pins: None)
-    assert times() == quick and not whole
+    slow = times()
+    assert not whole and slow[:2] == quick[:2]
+    assert [name for name, _ in slow[2]] == [name for name, _ in quick[2]]
+    # Between bytes the program runs, and its timer's interrupt comes when it comes: 6 us
+    for (_, a), (_, b) in zip(slow[2], quick[2]):
+        assert a == pytest.approx(b, abs=10)
+    for steps in (slow[2], quick[2]):
+        within = [b[1] - a[1] for a, b in zip(steps, steps[1:]) if a[0] == "_complete"]
+        assert within == pytest.approx([10.0] * len(within), abs=0.2)  # a clock at 100 kHz
