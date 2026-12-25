@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from kisim.mcu.firmware import Image
 
 # Why run() came back
-REACHED, PIN_CHANGED, CRASHED = 0, 1, -1
+REACHED, PIN_CHANGED, BYTE_SENT, CRASHED = 0, 1, 2, -1
 
 
 class CpuError(Exception):
@@ -41,7 +41,7 @@ class Cpu:
 
     def run(self, until: int) -> int:
         """Run up to cycle `until`, or to just after the first instruction that changes what a
-        pin does. REACHED, PIN_CHANGED or CRASHED."""
+        pin does, or sends a whole byte. REACHED, PIN_CHANGED, BYTE_SENT or CRASHED."""
         raise NotImplementedError
 
     def changed_pins(self) -> Iterable[tuple[str, bool | None, bool]]:
@@ -56,6 +56,20 @@ class Cpu:
     def edge(self, pin: str, high: bool, cycle: int) -> None:
         """One of `timed_pins` turned high or low at a cycle that may have passed: a processor
         may be ahead of another one, by up to the scheduler's APART."""
+
+    # Optional: sending whole bytes, see kisim.logic.whole_bytes
+    i2c_pins: tuple[str, str] | None = None  # data and clock, if it can
+    spi_pins: tuple[str, str, str] | None = None  # clock, output and input, if it can
+
+    def send_whole(self, i2c: bool, spi: bool) -> None:
+        """Which of the two may stop run() with BYTE_SENT, rather than use pins, for each byte."""
+
+    def whole_byte(self) -> tuple[bool, int]:
+        """After BYTE_SENT: whether it went over SPI, and the byte."""
+        raise NotImplementedError
+
+    def answer(self, byte: int) -> None:
+        """What came back over SPI meanwhile, before the next run()."""
 
     def power(self, supply: float, reference: float) -> None:
         """The volts of its supply, and of its analog reference pin."""

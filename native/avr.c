@@ -150,6 +150,24 @@ EXPORT void kisim_avr_edge(kisim_avr *k, int port, int bit, int high, uint64_t c
     buses_edge(k, port, 1 << bit, high, cycle);
 }
 
+/* Which buses, of WHOLE_I2C and WHOLE_SPI, may hand over the bytes they send whole, rather than bit
+   by bit on their pins. For those with only KiSim's own devices on them, it is much quicker */
+EXPORT void kisim_avr_whole(kisim_avr *k, int buses) {
+    k->whole = buses;
+}
+
+/* Take the byte that made kisim_avr_run() return 2: which bus sent it, times 256, and the byte */
+EXPORT int kisim_avr_byte(kisim_avr *k) {
+    int found = k->byte_ready << 8 | k->byte;
+    k->byte_ready = 0;
+    return found;
+}
+
+/* What the SPI device sent during that byte */
+EXPORT void kisim_avr_answer(kisim_avr *k, uint8_t byte) {
+    k->spi.in = byte;
+}
+
 EXPORT void kisim_avr_free(kisim_avr *k) {
     if (!k)
         return;
@@ -206,7 +224,8 @@ EXPORT unsigned kisim_avr_serial_out(kisim_avr *k, uint8_t *into, unsigned size)
 
 /* Run until cycle `until`, or just past the first change to a pin. `levels` are each port's
    pins, A to L, as they read; `millivolts` each analog input's; `supply` and `reference` are in
-   millivolts too. Returns 0 at `until`, 1 for a pin change, -1 if the program crashed. */
+   millivolts too. Returns 0 at `until`, 1 for a pin change, 2 for a whole byte,
+   -1 if the program crashed. */
 EXPORT int kisim_avr_run(kisim_avr *k, uint64_t until, const uint8_t *levels,
                          const uint16_t *millivolts, unsigned supply, unsigned reference) {
     avr_t *avr = k->avr;
@@ -221,13 +240,15 @@ EXPORT int kisim_avr_run(kisim_avr *k, uint64_t until, const uint8_t *levels,
         if (k->adc_irq[i] && millivolts[i] != k->millivolts[i])
             avr_raise_irq(k->adc_irq[i], k->millivolts[i] = millivolts[i]);
 
-    while (k->base + avr->cycle < until || k->pins_changed) {
+    while (k->base + avr->cycle < until || k->pins_changed || k->byte_ready) {
         if (k->pins_changed) {
             k->pins_changed = 0;
             if (pins_differ(k))
                 return 1;
             continue;
         }
+        if (k->byte_ready)
+            return 2;
         if (k->in_length && k->uart_ready && !k->typing) {
             k->uart_ready = 0; /* until the program has taken it: nothing typed gets lost */
             k->typing = 1;

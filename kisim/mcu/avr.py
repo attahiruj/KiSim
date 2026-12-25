@@ -13,6 +13,7 @@ UARTS = 4
 # What a pin may do besides being a pin, in the order native/avr.h numbers them
 JOBS = ("SDA", "SCL", "SCK", "MOSI", "MISO",
         *(f"{side}{i}" for i in range(UARTS) for side in ("RXD", "TXD")))  # fmt: skip
+WHOLE_I2C, WHOLE_SPI = 1, 2  # as in native/avr.h
 ELF_AVR = 83
 ELF_ARCHITECTURE = 0x7F  # the bits of an ELF file's flags that say which AVR instructions it uses
 
@@ -43,6 +44,9 @@ def _library() -> ctypes.CDLL:
     lib.kisim_avr_edge.argtypes = [
         pointer, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
     ]  # fmt: skip
+    lib.kisim_avr_whole.argtypes = [pointer, ctypes.c_int]
+    lib.kisim_avr_byte.argtypes = [pointer]
+    lib.kisim_avr_answer.argtypes = [pointer, ctypes.c_uint8]
     lib.kisim_avr_cycle.restype = ctypes.c_uint64
     lib.kisim_avr_cycle.argtypes = lib.kisim_avr_pc.argtypes = [pointer]
     lib.kisim_avr_pc.restype = ctypes.c_uint32
@@ -77,6 +81,10 @@ class Avr(Cpu):
         for job, pin in jobs.items():
             port, bit = _place(pin)
             self._lib.kisim_avr_job(self._chip, JOBS.index(job), port, bit)
+        self.i2c_pins, self.spi_pins = (
+            tuple(jobs[job] for job in wanted) if set(wanted) <= set(jobs) else None
+            for wanted in (("SDA", "SCL"), ("SCK", "MOSI", "MISO"))
+        )
         self._pins = self._lib.kisim_avr_pins(self._chip).contents
         self._told = bytes(PORTS * 2)
         self._levels = bytearray(PORTS)
@@ -117,10 +125,22 @@ class Avr(Cpu):
             self._supply, self._reference,
         )  # fmt: skip
 
+    def send_whole(self, i2c, spi):
+        self._lib.kisim_avr_whole(self._chip, WHOLE_I2C * i2c | WHOLE_SPI * spi)
+
+    def whole_byte(self):
+        found = self._lib.kisim_avr_byte(self._chip)
+        return found >> 8 == WHOLE_SPI, found & 0xFF
+
+    def answer(self, byte):
+        self._lib.kisim_avr_answer(self._chip, byte)
+
     def changed_pins(self):
         now, before = bytes(self._pins), self._told
         self._told = now
         for port in range(PORTS):
+            if now[2 * port : 2 * port + 2] == before[2 * port : 2 * port + 2]:
+                continue
             outputs, values = now[2 * port], now[2 * port + 1]
             changed = (outputs ^ before[2 * port]) | (values ^ before[2 * port + 1])
             for bit in range(8):

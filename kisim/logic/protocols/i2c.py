@@ -30,6 +30,10 @@ class I2cDevice(Protocol):
         """It is done, or starts anew."""
 
 
+def _only(pin: Pin) -> bool:
+    return len(pin._watchers) == 1
+
+
 class I2cTarget:
     def __init__(
         self, model: Model, data: Pin, clock: Pin, address: Callable[[], int], device: I2cDevice
@@ -45,8 +49,20 @@ class I2cTarget:
         self._count = self._byte = 0  # clock pulses since the byte began, and its bits
         self._acknowledged = False
         self._clocked = False  # the clock moved since data last did
+        data.device = clock.device = self
         data.watch(self._on_data)
         clock.watch(self._on_clock)
+
+    def reads(self, data: Pin, clock: Pin) -> bool:
+        """Whether these pins, on some net each, are its own and nothing else follows them."""
+        return self._data is data and self._clock is clock and _only(data) and _only(clock)
+
+    def take(self, byte: int) -> None:
+        """The controller sent all eight bits at once. The clock is low, as after the eighth."""
+        if self._listening and not self._sending:
+            self._clocked = True
+            self._byte, self._count = byte, 8
+            self._complete()
 
     def _on_data(self, high: bool) -> None:
         if self._clock.high:

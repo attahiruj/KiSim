@@ -34,8 +34,27 @@ class SpiTarget:
         self._sending: int | None = None
         select.watch(self._on_select)
         clock.watch(self._on_clock)
+        clock.device = data_out.device = self
+        if data_in is not None:
+            data_in.device = self
         if select.connected and not select.high:
             self._on_select(False)
+
+    def reads(self, clock: Pin, data_in: list[Pin]) -> bool:
+        """Whether this clock pin is its own, nothing else follows it, and its input, if it has
+        one, is among `data_in`."""
+        ours = self._in is None or any(self._in is pin for pin in data_in)
+        return self._clock is clock and len(clock._watchers) == 1 and ours
+
+    def swap(self, byte: int) -> int | None:
+        """All eight bits both ways at once. What it sent, or None if it let go of its output."""
+        if not self._selected:
+            return None
+        sent = self._sending
+        self._count = self._received = 0
+        self._sending = self._device.exchange(byte if self._in is not None else 0)
+        self._put()
+        return sent
 
     def _on_select(self, high: bool) -> None:
         if high == (not self._selected):

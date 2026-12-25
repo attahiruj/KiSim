@@ -39,6 +39,10 @@ class Pin:
         self.high = False
         self.up = self.down = 0.0
         self.changed: Callable[[Pin], None] | None = None  # for whoever runs the model
+        # The other pins on its net, if only chips' pins are on that, and what reads this one as
+        # part of a bus. By these a processor may hand over whole bytes: see whole_bytes.py
+        self.peers: list[Pin] | None = None if connected else []
+        self.device = None
         self._ohms = ohms
         self._low, self._high = thresholds
         self._driven: bool | None = None

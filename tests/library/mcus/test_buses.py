@@ -250,3 +250,49 @@ def test_an_atmega2560_has_four_serial_ports_i2c_and_its_own_analog_pins():
             net
         )
     assert max(record.values["OUT"]) > 4.9
+
+
+def test_bytes_sent_whole_arrive_when_those_sent_over_the_pins_do(monkeypatch):
+    """See kisim.logic.whole_bytes. A processor on a bus of KiSim's own devices alone uses them."""
+    from kisim.logic.protocols.i2c import I2cTarget
+    from kisim.logic.protocols.spi import SpiTarget
+    from kisim.mcu import model as mcu
+
+    nets = {"GND": "GND", "CSB": "CS", "SDI": "MOSI", "SCK": "SCK", "SDO": "MISO", "VDD": "V3"}
+    names = ["GND", "CSB", "SDI", "SCK", "SDO", "VDDIO", "VDD"]
+    spi = chip("U3", "barometer", "BME280", names, {**nets, "VDDIO": "V3"})
+    parts = [
+        uno(V3="V3", SDA="SDA", SCL="SCL", D10="CS", D11="MOSI", D12="MISO", D13="SCK"),
+        tmp102(Temperature="-25"), spi, *pull_ups(),
+    ]  # fmt: skip
+    whole = []
+    for target, name in ((I2cTarget, "take"), (SpiTarget, "swap")):
+        real = getattr(target, name)
+        monkeypatch.setattr(
+            target, name, lambda self, byte, real=real: whole.append(byte) or real(self, byte)
+        )
+
+    def times():
+        with Run(parts, {"U1": "buses.hex"}) as run:
+            ready(run)
+            ((sensor, _),) = [
+                c for c in run.engine._cosim._chips.values() if c[0].reference == "U2"
+            ]
+            device, seen = sensor.model.pins["SDA"].device, []
+            for name in ("_complete", "_next"):
+
+                def noted(real=getattr(device, name), name=name):
+                    seen.append((name, sensor.model.now))
+                    real()
+
+                monkeypatch.setattr(device, name, noted)
+            first = run.ask("t")
+            steps = [(name, round((when - seen[0][1]) * 1e6, 1)) for name, when in seen]
+            return first, [run.ask(mode) for mode in "0123"], steps
+
+    quick = times()
+    assert whole
+    whole.clear()
+    monkeypatch.setattr(mcu, "i2c_devices", lambda *pins: None)
+    monkeypatch.setattr(mcu, "spi_devices", lambda *pins: None)
+    assert times() == quick and not whole

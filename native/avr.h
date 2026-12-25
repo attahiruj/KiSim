@@ -20,6 +20,9 @@
 /* The jobs a pin may have, as kisim/mcu/avr.py numbers them */
 enum { SDA, SCL, SCK, MOSI, MISO, RXD0, TXD0, JOBS = RXD0 + 2 * UARTS };
 
+/* Buses whose bytes go over whole, as kisim/mcu/avr.py numbers them: see kisim_avr_whole() */
+enum { WHOLE_I2C = 1, WHOLE_SPI = 2 };
+
 typedef struct kisim_avr kisim_avr;
 
 typedef struct twi_bus {
@@ -32,7 +35,7 @@ typedef struct twi_bus {
 
 typedef struct spi_bus {
     avr_spi_t *p;
-    int step, bit, clock, data;
+    int step, bit, clock, data, whole;
     uint8_t out, in;
 } spi_bus;
 
@@ -59,6 +62,9 @@ struct kisim_avr {
     uint64_t base;                /* cycles before the latest reset */
     avr_cycle_count_t last;       /* to notice a reset, which sets the cycle count back to 0 */
     int pins_changed;
+    int whole;                    /* the buses that may send whole bytes */
+    int byte_ready;               /* which has sent one, or 0 */
+    uint8_t byte;
     uint8_t has_port[PORTS];
     uint8_t pins[PORTS * 2];      /* for each port: which pins are outputs, and high or pulled up */
     uint8_t alone[PORTS];         /* pins with nothing on them, whose changes nobody needs */

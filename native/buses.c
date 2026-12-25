@@ -43,7 +43,7 @@ static void take_read(avr_t *avr, avr_io_addr_t address, avr_io_read_t read, voi
 
 enum {
     IDLE, START_DATA, START_RISE, START_HIGH, START_LOW,
-    BIT_DATA, BIT_RISE, BIT_END, STOP_DATA, STOP_RISE, STOP_HIGH,
+    BIT_DATA, BIT_RISE, BIT_END, BYTE_END, STOP_DATA, STOP_RISE, STOP_HIGH,
 };
 
 /* The status codes in TWSR */
@@ -96,6 +96,11 @@ static avr_cycle_count_t twi_step(avr_t *avr, avr_cycle_count_t when, void *para
         return 0;
     case BIT_DATA: {
         int bit = 1;
+        if (t->bit == 0 && !t->reading && k->whole & WHOLE_I2C) {
+            t->bit = 8; /* the acknowledge goes over the pins as ever */
+            t->step = BYTE_END;
+            return when + 16 * half - half / 4;
+        }
         if (t->bit == 8)
             bit = !(t->reading && t->acknowledge);
         else if (!t->reading)
@@ -138,6 +143,11 @@ static avr_cycle_count_t twi_step(avr_t *avr, avr_cycle_count_t when, void *para
         }
         return 0;
     }
+    case BYTE_END:
+        k->byte = t->out;
+        k->byte_ready = WHOLE_I2C;
+        t->step = BIT_DATA;
+        return when + half / 4;
     case STOP_DATA:
         twi_lines(k, 0, 0);
         t->step = STOP_RISE;
@@ -221,7 +231,7 @@ static void twi_status(avr_t *avr, avr_io_addr_t address, uint8_t value, void *p
 
 /* --- SPI */
 
-enum { LEAD = 1, TRAIL, FINISH };
+enum { LEAD = 1, TRAIL, FINISH, BYTE_SENT, BYTE_DONE };
 #define ORDER 0x20 /* SPCR's bits: least significant bit first, */
 #define POLARITY 0x08 /* the clock rests high, */
 #define PHASE 0x04    /* and data is taken at its second edge */
@@ -237,7 +247,17 @@ static avr_cycle_count_t spi_step(avr_t *avr, avr_cycle_count_t when, void *para
         half /= 2;
 #define TAKE() (s->in = s->in << 1 | level(k, MISO))
 #define PUT() (s->data = s->out >> (7 - s->bit) & 1)
-    k->pins_changed = 1;
+    if (s->step == LEAD && s->whole) {
+        s->step = BYTE_SENT;
+        return when + (late ? 16 : 15) * half - 1;
+    }
+    if (s->step == BYTE_SENT) {
+        k->byte = s->out;
+        k->byte_ready = WHOLE_SPI;
+        s->step = BYTE_DONE; /* by when kisim_avr_answer() has set `in` */
+        return when + 1;
+    }
+    k->pins_changed = s->step != BYTE_DONE;
     switch (s->step) {
     case LEAD:
         if (late) {
@@ -296,7 +316,9 @@ static void spi_data(avr_t *avr, avr_io_addr_t address, uint8_t value, void *par
     s->in = 0;
     s->bit = 0;
     s->step = LEAD;
-    if (!(control & PHASE)) {
+    /* KiSim's devices do modes 0 and 3 */
+    s->whole = k->whole & WHOLE_SPI && !(control & POLARITY) == !(control & PHASE);
+    if (!(control & PHASE) && !s->whole) {
         s->data = s->out >> 7;
         k->pins_changed = 1;
     }
@@ -509,6 +531,7 @@ void buses_reset(kisim_avr *k) {
     spi_bus *s = &k->spi;
     *t = (twi_bus){ .p = t->p, .sda = 1, .scl = 1 };
     *s = (spi_bus){ .p = s->p };
+    k->byte_ready = 0;
     if (t->p) {
         k->avr->data[t->p->twsr.reg] = NOTHING;
         k->avr->data[t->p->r_twdr] = 0xff;

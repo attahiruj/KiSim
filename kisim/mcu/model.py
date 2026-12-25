@@ -10,10 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from kisim.logic.model import Model
+from kisim.logic.whole_bytes import i2c_devices, spi_devices
 from kisim.mcu import program as programs
-from kisim.mcu.cpu import CRASHED, PIN_CHANGED, Cpu, CpuError
+from kisim.mcu.cpu import BYTE_SENT, CRASHED, PIN_CHANGED, Cpu, CpuError
 from kisim.mcu.program import Program
 
+LOOK_EVERY = 1e-3  # simulated seconds between looks at what is on the buses
 RESET, REFERENCE = "RESET", "AREF"  # pins with a job of their own, if the chip has them
 
 
@@ -29,6 +31,7 @@ class McuModel(Model):
         self._loads: int | None = None
         self._image = None
         self._timing: set[str] = set()  # pins whose every edge the processor is told the time of
+        self._looked: float | None = None  # when it last did, at what is on the buses
         self._held = False  # its reset pin is low
         self.time = self.now  # how far it has run, for the scheduler
         self._started, self._start_cycle = self.time, 0
@@ -77,6 +80,9 @@ class McuModel(Model):
             if taken < len(data):
                 program.typed.appendleft(data[taken:])
                 break
+        if self._looked is None or self.now >= self._looked + LOOK_EVERY:
+            self._looked = self.now
+            cpu.send_whole(self._on_i2c() is not None, self._on_spi() is not None)
         target = self._start_cycle + round((until - self._started) * cpu.hertz)
         result = cpu.run(target)
         self.time = max(self._time_of(cpu.cycles), self.time)
@@ -85,6 +91,8 @@ class McuModel(Model):
         if result == PIN_CHANGED:
             changes = list(cpu.changed_pins())
             self.after(self.time - self.now, lambda: self._apply(changes))
+        elif result == BYTE_SENT:
+            self.after(self.time - self.now, lambda: self._pass_on(cpu))
         elif result == CRASHED:
             program.state = f"Crashed at {cpu.where()}"
             cpu.close()
@@ -120,7 +128,7 @@ class McuModel(Model):
             if pin.name in self._cpu.timed_pins and pin.name not in self._timing:
                 self._timing.add(pin.name)
                 pin.watch(lambda high, name=pin.name: self._edge(name, high))
-        self._powered = None  # so that it is told everything
+        self._powered = self._looked = None  # so that it is told everything
         self._count_from(self.time)
         program.state = "Running"
 
@@ -148,6 +156,27 @@ class McuModel(Model):
         if self._cpu is not None:
             ran = round((self.now - self._started) * self._cpu.hertz)
             self._cpu.edge(name, high, self._start_cycle + ran)
+
+    def _on_i2c(self):
+        pins = [self.pins.get(name) for name in self._cpu.i2c_pins or ()]
+        return i2c_devices(*pins) if pins and None not in pins else None
+
+    def _on_spi(self):
+        pins = [self.pins.get(name) for name in self._cpu.spi_pins or ()]
+        return spi_devices(*pins) if pins and None not in pins else None
+
+    def _pass_on(self, cpu: Cpu) -> None:
+        """Give a byte it sent whole to the devices on that bus."""
+        if cpu is not self._cpu:
+            return
+        by_spi, byte = cpu.whole_byte()
+        if not by_spi:
+            for device in self._on_i2c() or ():
+                device.take(byte)
+            return
+        back = [device.swap(byte) for device in self._on_spi() or ()]
+        at_rest = 0xFF if self.pins[cpu.spi_pins[2]].high else 0
+        cpu.answer(next((sent for sent in back if sent is not None), at_rest))
 
     def _sense(self, cpu: Cpu) -> None:
         """Tell it what changed since it last ran. This is done at every step, so it is quick."""

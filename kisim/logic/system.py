@@ -75,6 +75,7 @@ class Chip:
             model.detach()
             for pin in self.pins.values():
                 pin._watchers.clear()
+                pin.device = None
                 self._system.pin_changed(self, pin)
         elif self.model is not None:
             self.model.supply = supply
@@ -107,6 +108,7 @@ class System:
     def add_net(self, net: DigitalNet) -> None:
         for _, pin in net.pins:
             self._net_of[id(pin)] = net
+            pin.peers = [other for _, other in net.pins if other is not pin]
 
     def pin_changed(self, chip: Chip, pin: Pin) -> None:
         net = self._net_of.get(id(pin))
