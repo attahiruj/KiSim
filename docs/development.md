@@ -151,5 +151,5 @@ sensor was set to. It finds parts by what they are and what they connect to rath
 reference, so re-annotating a sheet does not break it. The stories do name references, so a test
 checks that every part they name is there.
 
-Run `08_display_test` in KiCad after changing how displays are drawn or chips are run: it is the
+Run `06_display_test` in KiCad after changing how displays are drawn or chips are run: it is the
 heaviest sheet there is.

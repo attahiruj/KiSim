@@ -63,7 +63,7 @@ across the screen.
 | DC current source (`IDC`) | 1 of the unit shown (1 mA for 5 mA), or `KiSim.Step` | The same (0 to 5 mA for 1 mA) |
 | Potentiometer | 1 % of the track, towards pin 3 (−) or pin 1 (+) | 0 to 100 % |
 | Temperature sensor, thermistor | 1 °C | The part's own range |
-| DHT11, DHT22, BME280, BMP280 | 1 °C, 1 % or 1 hPa. Click the sensor to choose which | The part's own range |
+| DHT11, DHT22, BME280, BMP280 | 1 °C, 1 % and 1 hPa, each with its own buttons | The part's own range |
 | Photoresistor | 1 lux | The part's own range |
 
 - **Click − or +** to step the setting by 1. Rapid taps each count. A button turns grey at its limit.

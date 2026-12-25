@@ -22,7 +22,7 @@
       "mpn": "",
       "net_names": "",
       "ref_des": "",
-      "sch_revision": "3",
+      "sch_revision": "4",
       "sections": ""
     },
     "layer_pairs": [],
@@ -285,7 +285,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "05_light_temperature_humidity.kicad_pro",
+    "filename": "05_arduino_weather_station.kicad_pro",
     "version": 4
   },
   "net_settings": {
@@ -486,9 +486,9 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "05_light_temperature_humidity.kicad_sch",
-        "name": "05_light_temperature_humidity",
-        "uuid": "6c17033f-4582-4ab5-882d-3b5de56b077d"
+        "filename": "05_arduino_weather_station.kicad_sch",
+        "name": "05_arduino_weather_station",
+        "uuid": "3d8a0ea9-eb03-420f-871b-46cecff1771b"
       }
     ],
     "used_designators": "#PWR2,D2,SC1,TP1-3",
@@ -496,8 +496,8 @@
   },
   "sheets": [
     [
-      "6c17033f-4582-4ab5-882d-3b5de56b077d",
-      "05_light_temperature_humidity"
+      "3d8a0ea9-eb03-420f-871b-46cecff1771b",
+      "05_arduino_weather_station"
     ]
   ],
   "text_variables": {},

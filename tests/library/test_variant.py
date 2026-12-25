@@ -35,15 +35,16 @@ class _Weather(Resistive):
     quantities = (Quantity("heat", "K", 1.0, 0.0, 9.0), Quantity("rain", "mm", 5.0, 0.0, 9.0))
 
 
-def test_a_sensor_of_several_quantities_changes_the_one_clicked_to():
+def test_a_sensor_of_several_quantities_has_a_row_of_buttons_for_each():
     kind = _Weather()
     params = kind.sensed(type("Part", (), {"fields": {"KiSim.Rain": "2 mm"}}))
     state = kind.initial_input(params)
-    assert kind.clickable
-    assert kind.setting(state, params) == "1 K"
-    state = kind.adjust(kind.click(state), 2, params)
-    assert kind.setting(state, params) == "4 mm"
-    state = kind.typed("7", state, params)
+    heat, rain = kind.rows(state, params)
+    assert (kind.setting(heat, params), kind.setting(rain, params)) == ("1 K", "2 mm")
+    state = kind.adjust(rain, 2, params)
+    assert kind.values(state, params) == {"heat": 1.0, "rain": 4.0}
+    state = kind.typed("7", kind.rows(state, params)[1], params)
     assert kind.values(state, params) == {"heat": 1.0, "rain": 7.0}
-    assert kind.setting(kind.click(state), params) == "1 K"
+    heat, rain = kind.rows(state, params)
+    assert (kind.setting(heat, params), kind.setting(rain, params)) == ("1 K", "7 mm")
     assert PART_FIELD == "KiSim.Part"

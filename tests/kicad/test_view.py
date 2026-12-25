@@ -130,11 +130,11 @@ def test_an_adjustable_source_gets_buttons_that_show_its_setting_and_go_away(kic
     ]  # fmt: skip
     assert len(marked) == 2  # a box around each button
     plus = symbols.control_name(uuid, "plus")
-    assert view.control(plus) == (uuid, 1)
-    assert view.control(symbols.control_name(uuid, "minus")) == (uuid, -1)
+    assert view.control(plus) == (uuid, 1, 0)
+    assert view.control(symbols.control_name(uuid, "minus")) == (uuid, -1, 0)
     title = next(f.name for f in v1().proto.user_fields if f.name.startswith("KiSim: "))
     assert title == "KiSim: V1 voltage, 0 to 20 V"  # as KiCad's editor shows it
-    assert view.control(title) == (uuid, 0)
+    assert view.control(title) == (uuid, 0, 0)
     assert view.control("Reference") is None and view.control(None) is None
 
     view.show(uuid, {"v": 5.5, "i": 9e-3, "input": 5.5})

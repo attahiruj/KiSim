@@ -79,10 +79,8 @@ Programs are in the example's `code/` folder.
 | `02_lamp_dimmer_buzzer_fuse` | Parts to click on a 9 V battery: switches, a potentiometer that dims a lamp, a buzzer, a zener and a fuse to blow |
 | `03_ac_dc_led_blinker` | 12 V AC rectified, smoothed and regulated, blinking two LEDs. The fuse may blow at switch-on; click it to replace it |
 | `04_rc_rl_filters_scope` | The oscilloscope on a pulse, an RC filter, an RL kickback and a sine |
-| `05_light_temperature_humidity` | Sensors without a processor: a photoresistor, an LM35, a thermistor and a DHT11 sending its bits to the scope |
-| `06_arduino_night_light` | An Arduino Uno that dims an LED by the light, answers a button and talks on its serial port |
-| `07_arduino_weather_station` | An Arduino Uno reading a BME280 over I2C: change the weather, and see the bus on the scope |
-| `08_display_test` | All eight displays KiSim has, LCDs and OLEDs, kept busy by four processors. Slower than real time |
+| `05_arduino_weather_station` | An Arduino Uno shows five sensors on an OLED: a BME280 over I2C, a DHT11, an LM35, a thermistor and a photoresistor, which also dims a night light |
+| `06_display_test` | All eight displays KiSim has, LCDs and OLEDs, kept busy by four processors. Slower than real time |
 
 ## Limits
 

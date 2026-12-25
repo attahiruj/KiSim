@@ -22,7 +22,7 @@
       "mpn": "",
       "net_names": "",
       "ref_des": "",
-      "sch_revision": "3",
+      "sch_revision": "4",
       "sections": ""
     },
     "layer_pairs": [],
@@ -285,7 +285,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "07_arduino_weather_station.kicad_pro",
+    "filename": "06_display_test.kicad_pro",
     "version": 4
   },
   "net_settings": {
@@ -486,9 +486,9 @@
     "subpart_id_separator": 0,
     "top_level_sheets": [
       {
-        "filename": "07_arduino_weather_station.kicad_sch",
-        "name": "07_arduino_weather_station",
-        "uuid": "71f8a6e4-bf08-41f3-9291-c1d7c0f163d2"
+        "filename": "06_display_test.kicad_sch",
+        "name": "06_display_test",
+        "uuid": "6020684f-07ab-41b8-84c7-9e95653b7750"
       }
     ],
     "used_designators": "#PWR2,D2,SC1,TP1-3",
@@ -496,8 +496,8 @@
   },
   "sheets": [
     [
-      "71f8a6e4-bf08-41f3-9291-c1d7c0f163d2",
-      "07_arduino_weather_station"
+      "6020684f-07ab-41b8-84c7-9e95653b7750",
+      "06_display_test"
     ]
   ],
   "text_variables": {},

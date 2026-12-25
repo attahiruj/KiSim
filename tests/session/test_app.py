@@ -1,5 +1,7 @@
 """Starting a run and probing, through a headless KiCad 11."""
 
+import itertools
+
 import pytest
 from kipy.errors import ApiError, ConnectionError
 from kipy.proto.common import ApiStatusCode
@@ -366,7 +368,7 @@ def test_what_is_clicked_while_paused_shows_at_once_and_acts_once_it_goes_on(kic
             app._tick()
         assert app._inputs[ids["SW1"]] is True and app._inputs[ids["V1"]] == 6
         assert app._view._shown[ids["SW1"]]["look"] is True
-        assert app._view._shown[ids["V1"]]["setting"][0] == "6 V"
+        assert app._view._shown[ids["V1"]]["setting"][0].setting == "6 V"
         assert app._parts[ids["D1"]]["glow"] < 0.01
         assert "press \u25b6" in app._message(paused=True)
         app._toggle_pause()
@@ -499,10 +501,8 @@ def test_a_push_button_comes_up_by_itself(kicad, monkeypatch):
     "name",
     [
         "02_lamp_dimmer_buzzer_fuse",
-        "05_light_temperature_humidity",
-        "06_arduino_night_light",
-        "07_arduino_weather_station",
-        "08_display_test",
+        "05_arduino_weather_station",
+        "06_display_test",
     ],
 )
 def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
@@ -533,7 +533,9 @@ def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
         for uuid, component in app._components.items():
             clicks.append(uuid)
             if component.kind.adjustable:
-                clicks += [symbols.control_name(uuid, r) for r in ("minus", "plus", "setting")]
+                rows = len(component.kind.rows(app._inputs[uuid], component.params))
+                roles = itertools.product(("minus", "plus", "setting"), range(rows))
+                clicks += [symbols.control_name(uuid, role, row) for role, row in roles]
         _select(monkeypatch, lambda _s: clicks.pop() if clicks else None)
         try:
             for _ in range(len(clicks) + 1):
@@ -544,6 +546,53 @@ def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
             if app._circuit.timed:
                 app._engine.stop()
             app._write_state(running=False)
+
+
+def test_each_quantity_of_a_sensor_is_stepped_and_typed_by_itself(monkeypatch):
+    from pathlib import Path
+
+    from support.kicad import open_kicad
+
+    from kisim.kicad import symbols
+
+    name = "05_arduino_weather_station"
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    monkeypatch.setattr("kisim.session.app.LOOK_EVERY", 0.0)
+    source = Path(__file__).parents[2] / "examples" / name / f"{name}.kicad_sch"
+    with open_kicad(source) as kicad:
+        schematic = kicad.get_schematic()
+        monkeypatch.setattr(schematic, "clear_selection", lambda: None)
+        app = App(schematic)
+        app._write_state = lambda running: None  # the example itself stays as it is
+        app._saved_at = app._file.stat().st_mtime_ns
+        dht = next(u for u, c in app._components.items() if c.kind.role == "dht")
+        app._view.start(app._parts)
+        selected = [None]
+        _select(monkeypatch, lambda _s: selected[0])
+
+        def click(role, row):
+            selected[0] = symbols.control_name(dht, role, row)
+            app._tick()
+            selected[0] = None
+            app._tick()
+            return app._inputs[dht][1]
+
+        try:
+            assert app._inputs[dht][1] == (25, 50)
+            assert click("plus", 1) == (25, 51)
+            assert click("minus", 0) == (24, 51)
+            assert click("plus", 1) == (24, 52)
+            [symbol] = app._view._fetch([dht])
+            fields = {app._view._parse(f.name): f for f in symbol.proto.user_fields}
+            assert fields[dht, "setting", 0].text.text == "24"
+            fields[dht, "setting", 0].text.text = "7"
+            fields[dht, "setting", 1].text.text = "80"
+            schematic.update_items([symbol])
+            app._tick()
+            assert app._inputs[dht][1] == (7, 80)
+        finally:
+            app._view.stop()
+            app._engine.stop()
 
 
 def test_nothing_is_redrawn_in_the_middle_of_a_click(monkeypatch):
@@ -585,7 +634,7 @@ def test_a_setting_typed_in_kicads_own_editor_counts_and_is_stepped_from(kicad, 
     def field(role):
         [symbol] = app._view._fetch([v1])
         fields = symbol.proto.user_fields
-        return symbol, next(f for f in fields if app._view._parse(f.name) == (v1, role))
+        return symbol, next(f for f in fields if app._view._parse(f.name) == (v1, role, 0))
 
     def in_kicad(text, role="setting"):
         symbol, found = field(role)

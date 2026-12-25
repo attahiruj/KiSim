@@ -12,6 +12,8 @@ on the symbol. Knows nothing about KiCad's connection, only its data types.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from typing import NamedTuple
 
 from kipy.proto.common.types import base_types_pb2 as base
 from kipy.proto.common.types import enums_pb2 as enums
@@ -126,17 +128,27 @@ def _spot(
     }[side]
 
 
-def control_name(part: str, role: str) -> str:
+class Row(NamedTuple):
+    """One of an adjustable part's settings, to show between its − and + buttons."""
+
+    setting: str  # such as "9 V"
+    room: int = 0  # the most characters it may need
+    ends: tuple[bool, bool] = (False, False)  # whether it can go no lower, and no higher
+    title: str = ""  # what the number is
+
+
+def control_name(part: str, role: str, row: int = 0) -> str:
     """The name of a control field: role is one of CONTROL_ROLES; `part` is its UUID."""
-    return f"{CONTROL_PREFIX}{role}:{part}"
+    return f"{CONTROL_PREFIX}{role}{row or ''}:{part}"
 
 
-def parse_control(name: str) -> tuple[str, str] | None:
-    """The part's UUID and the role of a control field's name, or None for any other field."""
+def parse_control(name: str) -> tuple[str, str, int] | None:
+    """The part's UUID, the role and the row of a control field's name, or None for any other."""
     if not name.startswith(CONTROL_PREFIX) or ":" not in name:
         return None
     role, part = name[len(CONTROL_PREFIX) :].split(":", 1)
-    return (part, role) if role in CONTROL_ROLES and part else None
+    word = role.rstrip("0123456789")
+    return (part, word, int(role[len(word) :] or 0)) if word in CONTROL_ROLES and part else None
 
 
 def is_control(name: str) -> bool:
@@ -147,21 +159,19 @@ def is_control(name: str) -> bool:
 def with_controls(
     instance: sch.SchematicSymbolInstance,
     definition: sch.SchematicSymbol,
-    setting: str,
-    room: int = 0,
-    ends: tuple[bool, bool] = (False, False),
-    title: str = "",
+    rows: Sequence[Row],
 ) -> tuple[sch.SchematicSymbol, list[sch.SchematicField]]:
     """`definition` with boxes for − and + buttons, and the fields that are the buttons and the
-    `setting` between them, beside the symbol where with_readout would put a readout: in a row,
-    − on the left, above or below the symbol; in a column, + on top, to its left or right.
+    setting between them, beside the symbol where with_readout would put a readout: in a row,
+    − on the left, above or below the symbol; in a column, + on top, to its left or right. Several
+    settings are rows on any side, one below the other.
 
-    There is room for settings of `room` characters, so that the buttons stay under the pointer as
-    the setting changes. `ends` says whether it can go no lower and no higher: that button is grey.
+    There is room for the longest setting, so that the buttons stay under the pointer as it
+    changes. A button that can go no further is grey.
 
     The setting, such as "9 V", is two fields, its number and its unit, so that KiCad's own editor
-    has the number alone to change. That shows the field's name beside it, so give a `title` to
-    say what the number is: its name is then TITLE_PREFIX and the title.
+    has the number alone to change. That shows the field's name beside it, so its row's
+    title says what the number is: its name is then TITLE_PREFIX and the title.
 
     The buttons are fields so that a click can tell them apart from the symbol: KiCad selects a
     field on its own, and names it. Their names, from control_name(), say whose they are. The
@@ -177,18 +187,33 @@ def with_controls(
 
     matrix = _matrix(instance.transform)
     readouts = [_text_box(_unpack(c, sch.SchematicText), matrix) for c in kept if _is_readout(c)]
-    width = max(len(setting), room, SETTING_CHARS) * READOUT_SIZE * GLYPH_WIDTH
+    longest = max(max(len(row.setting), row.room) for row in rows)
+    width = max(longest, SETTING_CHARS) * READOUT_SIZE * GLYPH_WIDTH
     pitch = BUTTON + READOUT_GAP  # from one button's centre to the setting's
-    row = (width / 2 + pitch, BUTTON / 2)
+    row = (width / 2 + pitch, BUTTON / 2 + pitch * (len(rows) - 1) / 2)
     column = (max(width, BUTTON) / 2, BUTTON / 2 + pitch)
     in_column = []
 
     def sizes(side):
-        in_column.append(side in ("left", "right"))
+        in_column.append(len(rows) == 1 and side in ("left", "right"))
         return column if in_column[-1] else row
 
     cx, cy = _spot(instance, kept, *row, taken=readouts, sizes=sizes)
-    if in_column[-1]:
+    fields = []
+    for i, shown in enumerate(rows):
+        y = cy + (i - (len(rows) - 1) / 2) * pitch
+        boxes, texts = _row(instance, matrix, shown, i, (cx, y), width, in_column[-1])
+        for item in boxes:
+            result.items.add().item.Pack(item)
+        fields += texts
+    return result, fields
+
+
+def _row(instance, matrix, shown: Row, row: int, centre, width: float, in_column: bool):
+    """The boxes of one row's buttons, and its fields. See with_controls()."""
+    (cx, cy), (setting, _, ends, title) = centre, shown
+    pitch = BUTTON + READOUT_GAP
+    if in_column:
         centres = {"plus": (cx, cy - pitch), "setting": (cx, cy), "minus": (cx, cy + pitch)}
     else:
         dx = width / 2 + READOUT_GAP + BUTTON / 2
@@ -206,6 +231,7 @@ def with_controls(
         "unit": READOUT_COLOR,
         "plus": SPENT_COLOR if ends[1] else READOUT_COLOR,
     }
+    boxes = []
     for role in ("minus", "plus"):
         x, y = centres[role]
         corners = [
@@ -223,7 +249,7 @@ def with_controls(
         item.shape.CopyFrom(shape)
         marker = item.custom_properties.add()
         marker.key, marker.value = CONTROL_KEY, role
-        result.items.add().item.Pack(item)
+        boxes.append(item)
 
     fields = []
     texts = {"minus": "\u2212", "setting": number, "unit": unit, "plus": "+"}
@@ -232,7 +258,7 @@ def with_controls(
             continue  # a number without a unit
         x, y = centres[role]
         field = sch.SchematicField()
-        field.name = control_name(instance.id.value, role)
+        field.name = control_name(instance.id.value, role, row)
         if title and role == "setting":
             field.name = TITLE_PREFIX + title
         field.visible = True
@@ -254,7 +280,7 @@ def with_controls(
         attributes.angle.value_degrees = 90.0 if matrix[0] == 0 else 0.0
         _set_color(attributes.color, colors[role], 1.0)
         fields.append(field)
-    return result, fields
+    return boxes, fields
 
 
 def without_controls(instance: sch.SchematicSymbolInstance) -> None:

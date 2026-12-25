@@ -13,7 +13,7 @@ from kisim.kicad import link
 from kisim.mcu.firmware import FirmwareError
 from kisim.session.app import App, _modified_time
 
-EXAMPLE = Path(__file__).parents[2] / "examples" / "06_arduino_night_light"
+EXAMPLE = Path(__file__).parents[2] / "examples" / "05_arduino_weather_station"
 CHECK = Path(__file__).parents[1] / "support" / "firmware" / "check.hex"
 FIELD = "KiSim.Firmware"
 pytestmark = [
@@ -26,10 +26,10 @@ pytestmark = [
 @pytest.fixture
 def project(tmp_path):
     """A copy of the example. Yields its schematic, in a headless KiCad."""
-    folder = tmp_path / "nightlight"
+    folder = tmp_path / "weather"
     ignore = shutil.ignore_patterns("*.lck", "*.kisim.json", "*.kicad_prl")
     shutil.copytree(EXAMPLE, folder, ignore=ignore)
-    with open_kicad(folder / "06_arduino_night_light.kicad_sch") as kicad:
+    with open_kicad(folder / "05_arduino_weather_station.kicad_sch") as kicad:
         yield kicad.get_schematic()
 
 
@@ -41,7 +41,7 @@ def test_the_field_names_the_program_and_a_choice_is_kept_at_stop(project):
     app = App(project)
     uuid = board(project).uuid
     program = app._components[uuid].params["program"]
-    assert program.path.name == "nightlight.ino.hex" and program.image and not program.error
+    assert program.path.name == "weather.ino.hex" and program.image and not program.error
     assert app._programs.notice() == ""
 
     folder = app._file.parent
@@ -58,7 +58,7 @@ def test_the_field_names_the_program_and_a_choice_is_kept_at_stop(project):
         assert program.path == inside
     finally:
         app._view.stop()
-    assert board(project).fields[FIELD] == "code/nightlight/nightlight.ino.hex"
+    assert board(project).fields[FIELD] == "code/weather/weather.ino.hex"
     app._finish()
     assert board(project).fields[FIELD] == "check.hex"  # so that the project can be moved
     assert project.is_document_modified()  # as one change, for the user to save or undo
@@ -93,7 +93,7 @@ def test_no_program_and_a_missing_one_are_told(project):
     app._solve()  # the rest runs
 
 
-def test_the_night_light_does_what_its_notes_say(project):
+def test_the_lamp_dims_with_the_light_and_its_button_works(project):
     app = App(project)
     parts = {c.reference: c for c in app._circuit.components}
     program = parts["U1"].params["program"]
@@ -107,40 +107,30 @@ def test_the_night_light_does_what_its_notes_say(project):
             time.sleep(0.02)
             engine.step()
 
-    def light():
-        """The mean volts on the LED and its resistor over the last PWM periods."""
-        run(0.2)
-        record = engine.capture.record(engine.time - 0.1)
-        on = record.values["/LIGHT"]
-        total = sum((b - a) * v for a, b, v in zip(record.times, record.times[1:], on))
-        glows.append(engine.read()[parts["D1"].uuid]["glow"])
-        return total / (record.times[-1] - record.times[0])
+    def lamp():
+        """How bright the LED is drawn, the mean over the last PWM periods."""
+        run(0.7)  # its glow takes a moment to fade
+        return engine.read()[parts["D1"].uuid]["glow"]
 
-    glows = []  # how bright the LED is drawn, at each call of light()
-    engine.capture.keep = 0.5
     engine.start()
     try:
-        run(0.2)
-        assert program.received().startswith(b"Night light ready.")
-        bright = light()
-        photo = parts["R2"]
+        run(1.8)  # it waits for the DHT11 to wake up
+        assert program.received().startswith(b"Ready.")
+        photo, button = parts["R2"], parts["SW1"]
         state = engine.inputs().get(photo.uuid, app._inputs[photo.uuid])
-        seen = [bright]
-        for lux in ("10", "1"):  # as the note on the sheet says
+        seen = [lamp()]
+        for lux in ("20", "5"):
             state = photo.kind.typed(lux, state, photo.params)
             engine.set_input(photo.uuid, state)
-            seen.append(light())
-        assert seen[0] < seen[1] < seen[2] and seen[2] > 1, seen
-        assert glows[0] < 0.01 < glows[1] < glows[2], glows  # dimmed, not flickering
-        run(0.6)
-        assert b"sensor " in program.received()
+            seen.append(lamp())
+        assert seen[0] < 0.01 < seen[1] < seen[2] and seen[2] > 0.1, seen  # not flickering
 
-        program.send(b"-\n")
-        assert light() < 0.01
-        button = parts["SW1"]
-        pressed = button.kind.click(button.kind.initial_input(button.params))
-        engine.set_input(button.uuid, pressed)
-        assert light() == pytest.approx(seen[2], rel=0.05)  # on again
+        up = button.kind.initial_input(button.params)
+        down = button.kind.click(up)
+        for state, expected in ((down, 0), (up, 0), (down, seen[2])):
+            engine.set_input(button.uuid, state)
+            assert lamp() == pytest.approx(expected, rel=0.05, abs=0.01)
+        run(1.5)  # sending the display a new picture is slower for a moment
         assert engine.rate() is None or engine.rate() > 0.7  # real time, but for a busy computer
     finally:
         engine.stop()

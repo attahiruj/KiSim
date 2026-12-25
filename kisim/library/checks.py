@@ -108,14 +108,20 @@ def _exercise(kind: Kind, part: Part, params: dict) -> None:
         kind.apply_input("0", kind.click(state), params)
         kind.springs_back(params)
     if kind.adjustable:
-        quantity = kind.quantity(state, params)
-        if not quantity.low <= kind.value(state, params) <= quantity.high:
-            raise ValueError("an adjustable part must start within its limits")
-        if not kind.setting(state, params):
-            raise ValueError("setting() must say what an adjustable part is set to")
-        for steps in (-1, 1):
-            kind.apply_input("0", kind.adjust(state, steps, params), params)
-        typed = kind.typed(kind.setting(state, params), state, params)
-        if kind.setting(typed, params) != kind.setting(state, params):
-            raise ValueError("typed() must read back what setting() shows")
+        for row in kind.rows(state, params):
+            _exercise_row(kind, row, params)
     kind.settle(state, values, params)
+
+
+def _exercise_row(kind: Kind, state, params: dict) -> None:
+    """The same for one of its settings, as `state` from rows() has it."""
+    quantity = kind.quantity(state, params)
+    if not quantity.low <= kind.value(state, params) <= quantity.high:
+        raise ValueError("an adjustable part must start within its limits")
+    if not kind.setting(state, params):
+        raise ValueError("setting() must say what an adjustable part is set to")
+    for steps in (-1, 1):
+        kind.apply_input("0", kind.adjust(state, steps, params), params)
+    typed = kind.typed(kind.setting(state, params), state, params)
+    if kind.setting(typed, params) != kind.setting(state, params):
+        raise ValueError("typed() must read back what setting() shows")

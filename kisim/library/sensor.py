@@ -1,8 +1,7 @@
 """What sensors share: the quantities they sense, such as a temperature, set by hand in a run.
 
 A sensor lists its Quantity objects. Sensor gives each a KiSim field for its value at Start, and
-the − and + buttons and typed values during a run. A sensor of several quantities shows one at a
-time; clicking its body moves on to the next.
+a row of − and + buttons with its value between them during a run.
 
 Sensor is for any part that senses. AnalogOutput and Resistive are the two common ways an analog
 one answers: with a voltage, or by changing its resistance.
@@ -18,15 +17,12 @@ from kisim.library.kind import Kind
 
 
 class Sensor(Kind):
-    """Its params() must include those of sensed(). Its input is which quantity its buttons
-    change, and every quantity's value."""
+    """Its params() must include those of sensed(). Its input is which quantity is looked at or
+    changed, see rows(), and every quantity's value."""
 
     quantities: tuple[Quantity, ...] = ()
     adjustable = True
-
-    @property
-    def clickable(self) -> bool:
-        return len(self.quantities) > 1
+    clickable = False
 
     def sensed(self, part, **ranges: tuple[float, float] | None) -> dict:
         """Params with the part's quantities and starting values, read from its fields. `ranges`
@@ -54,9 +50,8 @@ class Sensor(Kind):
     def initial_input(self, params):
         return (0, params["start"])
 
-    def click(self, state):
-        chosen, values = state
-        return ((chosen + 1) % len(values), values)
+    def rows(self, state, params):
+        return tuple((i, state[1]) for i in range(len(state[1])))
 
     def quantity(self, state, params):
         return params["quantities"][state[0]]

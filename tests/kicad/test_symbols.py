@@ -187,7 +187,7 @@ RESISTOR = (
 
 def _controls(instance, setting="9 V"):
     instance.id.value = "uuid-V1"
-    result, fields = symbols.with_controls(instance, instance.definition, setting)
+    result, fields = symbols.with_controls(instance, instance.definition, [symbols.Row(setting)])
     boxes = []
     for child in result.items:
         if child.item.type_url.endswith(".SchematicGraphicShape"):
@@ -244,7 +244,9 @@ def test_the_buttons_stay_put_as_the_setting_changes_and_are_grey_at_an_end():
     def place(setting, ends):
         instance = _instance(*RESISTOR, fields=[("R1", 0, -2.54)])
         instance.id.value = "uuid-V1"
-        _, fields = symbols.with_controls(instance, instance.definition, setting, 9, ends)
+        _, fields = symbols.with_controls(
+            instance, instance.definition, [symbols.Row(setting, 9, ends)]
+        )
         colors = [round(f.text.attributes.color.r * 255) for f in fields]
         buttons = [f for f in fields if symbols.parse_control(f.name)[1] in ("minus", "plus")]
         return [_relative(instance, f) for f in buttons], colors
@@ -256,8 +258,30 @@ def test_the_buttons_stay_put_as_the_setting_changes_and_are_grey_at_an_end():
     assert short == long and colors == [blue, blue, blue, grey]
 
 
+@pytest.mark.parametrize("shape", [BATTERY, RESISTOR])  # with its buttons at a side, and below
+def test_each_of_several_settings_has_a_row_of_its_own(shape):
+    instance = _instance(*shape, fields=[("BT1", 3.81, 0)])
+    instance.id.value = "uuid-V1"
+    rows = [symbols.Row("25 \u00b0C"), symbols.Row("1013 hPa"), symbols.Row("50 %")]
+    _, fields = symbols.with_controls(instance, instance.definition, rows)
+    at = {symbols.parse_control(f.name)[1:]: _relative(instance, f) for f in fields}
+    assert len(at) == len(fields) == 12
+    lines = []
+    for i in range(3):
+        minus, number, plus = (at[role, i] for role in ("minus", "setting", "plus"))
+        assert minus[1] == number[1] == plus[1] and minus[0] < number[0] < plus[0]
+        lines.append(minus[1])
+        assert minus[0] == at["minus", 0][0] and plus[0] == at["plus", 0][0]
+    assert lines[1] - lines[0] == lines[2] - lines[1] > symbols.BUTTON
+
+
 def test_control_names_round_trip_and_other_fields_are_not_controls():
     name = symbols.control_name("uuid-V1", "plus")
-    assert symbols.parse_control(name) == ("uuid-V1", "plus")
+    assert symbols.parse_control(name) == ("uuid-V1", "plus", 0)
+    assert symbols.parse_control(symbols.control_name("uuid-V1", "unit", 2)) == (
+        "uuid-V1",
+        "unit",
+        2,
+    )
     for other in ("Reference", "KiSim.Role", "KiSim.Control.sideways:uuid-V1", ""):
         assert symbols.parse_control(other) is None

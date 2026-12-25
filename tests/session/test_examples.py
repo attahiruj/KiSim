@@ -207,72 +207,6 @@ def test_the_dimmer_buzzer_and_fuse_respond_to_clicks():
     assert volts["/RAIL"] == pytest.approx(9, abs=0.1)
 
 
-@pytest.mark.chips
-def test_sensors_answer_what_they_sense():
-    """Darkness lights the LED, the LM35 and thermistor follow their temperature, and the DHT11
-    sends its reading when the button asks for it."""
-    circuit, parts = _circuit("05_light_temperature_humidity")
-    found, _ = channels.sources(_one(parts, "SC"), circuit)
-    (ldr,), (lm35,), (thermistor,), (dht,) = (
-        _kinds(parts, role) for role in ("photoresistor", "tempsensor", "thermistor", "dht")
-    )
-    (led,), (button,) = _kinds(parts, "led"), _kinds(parts, "button")
-    (divider,) = _kinds(parts, "probe")
-    engine = TransientEngine(circuit, speed=math.inf, watch=channels.watched(found), max_step=2e-5)
-    engine.capture.keep = 0.02
-
-    def run(seconds):
-        until, deadline = engine.time + seconds, time.monotonic() + 20
-        while engine.time < until:
-            assert time.monotonic() < deadline, "the simulation is too slow"
-            time.sleep(0.005)
-            engine.step()
-
-    def type_in(sensor, value):
-        kind, state = sensor.kind, engine.inputs()[sensor.uuid]
-        engine.set_input(sensor.uuid, kind.typed(str(value), state, sensor.params))
-
-    engine.start()
-    try:
-        run(0.01)
-        volts = engine.voltages()
-        assert engine.read()[led.uuid]["i"] < 1e-4  # daylight
-        assert volts["/LM35"] == pytest.approx(0.25, abs=0.002)
-        assert volts[divider.nets[0]] == pytest.approx(2.5, abs=0.01)
-        type_in(ldr, 10)
-        type_in(lm35, 40)
-        type_in(thermistor, 50)
-        run(0.01)
-        volts = engine.voltages()
-        assert engine.read()[led.uuid]["i"] > 1e-3
-        assert volts["/LM35"] == pytest.approx(0.40, abs=0.002)
-        assert volts[divider.nets[0]] < 1.6
-
-        type_in(dht, 31)
-        pressed = _click(engine, button, engine.inputs()[button.uuid])
-        run(0.025)
-        released = engine.time
-        _click(engine, button, pressed)
-        run(0.008)
-        record = engine.capture.record(released)
-        data = record.values["/DATA"]
-        edges = [
-            (record.times[i], data[i] > 2.5)
-            for i in range(1, len(data))
-            if (data[i] > 2.5) != (data[i - 1] > 2.5)
-        ]
-        # Each bit is a high time: short for 0, long for 1. The first is the sensor's hello, or
-        # what was left of the button's release
-        highs = [b[0] - a[0] for a, b in itertools.pairwise(edges) if a[1]][-40:]
-        assert len(highs) == 40
-        bits = "".join("1" if high > 50e-6 else "0" for high in highs)
-        humidity, _, celsius, _, checksum = (int(bits[i : i + 8], 2) for i in range(0, 40, 8))
-        assert (humidity, celsius) == (50, 31)
-        assert checksum == (humidity + celsius) & 255
-    finally:
-        engine.stop()
-
-
 @pytest.mark.parametrize("name", sorted(p.name for p in EXAMPLES.iterdir() if p.is_dir()))
 def test_each_sheet_is_titled_dated_and_its_story_names_its_parts(name):
     """Renumbering a sheet must not leave its story pointing at the wrong parts."""
@@ -313,42 +247,88 @@ def test_the_led_lights_while_pressed_and_dims_with_a_larger_resistor():
 
 @pytest.mark.chips
 @pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
-def test_the_weather_station_tells_what_its_sensor_senses_and_warns_of_frost():
-    circuit, parts = _circuit("07_arduino_weather_station")
-    (board,), (sensor,), (led,) = (_kinds(parts, r) for r in ("avr", "barometer", "led"))
-    found, _ = channels.sources(_one(parts, "SC"), circuit)
-    assert [s.name for s in found] == ["TP1", "TP2"]
-    program = board.params["program"]
-    program.load(EXAMPLES / "07_arduino_weather_station" / "code" / "weather" / "weather.ino.hex")
-    engine = TransientEngine(circuit, speed=math.inf, watch=channels.watched(found))
+def test_the_weather_station_shows_what_its_sensors_sense():
+    """Each sensor has its place on the display, which changes with that sensor alone. The DHT11
+    answers in bits, and at 3 degrees or less the last line warns of frost."""
+    name = "05_arduino_weather_station"
+    circuit, parts = _circuit(name)
+    (board,), (screen,) = _kinds(parts, "avr"), _kinds(parts, "oledmodule")
+    program, screen = board.params["program"], screen.params["screen"]
+    program.load(EXAMPLES / name / board.params["firmware"])
+    engine = TransientEngine(circuit, speed=math.inf, watch=["/DATA"])
+    engine.capture.keep = 2.5
+    told = b""
 
-    def told(lines):
-        text, deadline = b"", time.monotonic() + 20
-        while text.count(b"\n") < lines:
-            assert time.monotonic() < deadline, f"too slow; it sent {text}"
+    def run(seconds):
+        nonlocal told
+        until, deadline = engine.time + seconds, time.monotonic() + 30
+        while engine.time < until:
+            assert time.monotonic() < deadline, "the simulation is too slow"
             time.sleep(0.005)
             engine.step()
-            text += program.received()
-        return text.decode().splitlines()
+            told += program.received()
+
+    def lines():
+        """The display's big numbers, the line of each small sensor, and the last line."""
+        rows = screen.frame.rows
+        return {
+            "barometer": rows[0:18],
+            "dht": rows[22:30],
+            "tempsensor": rows[32:40],
+            "thermistor": rows[42:50],
+            "last": rows[53:64],
+        }
+
+    def type_in(role, value):
+        (sensor,) = _kinds(parts, role)
+        state = engine.inputs()[sensor.uuid]
+        engine.set_input(sensor.uuid, sensor.kind.typed(str(value), state, sensor.params))
 
     engine.start()
     try:
-        assert told(2) == ["Weather station ready.", "25.0 C  1013 hPa  50 %"]
-        assert engine.read()[led.uuid]["i"] < 1e-4
-        state = engine.inputs()[sensor.uuid]
-        engine.set_input(sensor.uuid, sensor.kind.typed("-7.5", state, sensor.params))
-        assert told(3)[-1] == "-7.5 C  1013 hPa  50 %  frost!"
-        assert engine.read()[led.uuid]["i"] > 1e-3
+        run(2.2)
+        assert told.startswith(b"Ready.")
+        shown = lines()
+        assert all(any(rows) for rows in shown.values())
+        for role, value, wait in (
+            ("tempsensor", 40, 0.6),
+            ("thermistor", 50, 0.6),
+            ("dht", 31, 2.4),
+            ("barometer", 3, 0.6),
+        ):
+            type_in(role, value)
+            run(wait)
+            before, shown = shown, lines()
+            changed = {line for line in shown if shown[line] != before[line]}
+            assert changed == {role} | ({"last"} if role == "barometer" else set())
+            if role == "dht":
+                assert _dht_bytes(engine.capture.record(0), "/DATA")[:3:2] == (50, 31)
+        lit = sum(bin(row).count("1") for row in shown["last"])
+        assert lit > 11 * 128 / 2  # the warning is dark on light
+        run(2)
+        assert told.splitlines()[1] == b"25.0 C" and told.splitlines()[-1] == b"3.0 C"
     finally:
         engine.stop()
+
+
+def _dht_bytes(record, net):
+    """The first four bytes of the last answer on a DHT11's wire, whose checksum must fit. Each bit
+    is a high time: short for 0, long for 1."""
+    high = [v > 2.5 for v in record.values[net]]
+    edges = [(record.times[i], high[i]) for i in range(1, len(high)) if high[i] != high[i - 1]]
+    pulses = [b[0] - a[0] for a, b in itertools.pairwise(edges) if a[1]]
+    bits = "".join("1" if pulse > 50e-6 else "0" for pulse in pulses[-40:])
+    found = tuple(int(bits[i : i + 8], 2) for i in range(0, 40, 8))
+    assert len(bits) == 40 and found[4] == sum(found[:4]) & 255
+    return found[:4]
 
 
 @pytest.mark.chips
 @pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
 def test_every_display_draws():
-    circuit, parts = _circuit("08_display_test")
+    circuit, parts = _circuit("06_display_test")
     for board in _kinds(parts, "avr"):
-        folder = EXAMPLES / "08_display_test"
+        folder = EXAMPLES / "06_display_test"
         board.params["program"].load(folder / board.params["firmware"])
     screens = [parts[f"DS{n}"].params["screen"] for n in range(1, 9)]
     seen = [set() for _ in screens]

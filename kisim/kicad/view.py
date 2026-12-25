@@ -5,7 +5,7 @@ that drawing in place of its own, such as an LED that glows or a button that sho
 pressed. A display gets a picture of itself beside its symbol, with what is on its screen (see
 pictures.py). A part with a readout keeps its drawing and gains the live values beside it. An
 adjustable part, such as a source or a potentiometer, gains − and + buttons with its setting
-between them: fields of its own, which control() recognises when one is clicked. The user's pins,
+between them, a row of them for each thing a sensor senses: fields of its own, which control() recognises when one is clicked. The user's pins,
 fields and value stay untouched, and symbols excluded from simulation are never looked at.
 
 All changes are made inside one commit that is never pushed. Dropping it restores the original
@@ -64,8 +64,9 @@ class View:
         }
         self._drawn = list(self._components)  # UUIDs of the symbols KiSim draws on
         self._shown: dict[str, dict] = {}  # drawn symbol's UUID to the values on the canvas
-        self._typed: dict[str, str] = {}  # see typed()
-        self._titles: dict[str, str] = {}  # part's UUID by the name of its setting's field
+        self._typed: dict[tuple[str, int], str] = {}  # see typed()
+        # A part's UUID and the row, by the name of its setting's field
+        self._titles: dict[str, tuple[str, int]] = {}
         self._originals: dict[str, SchematicSymbol] = {}  # each definition as it was at Start
         # Where each picture is, by its part's UUID, with how the symbol was turned at the time
         self._corners: dict[str, tuple[bytes, tuple[float, float]]] = {}
@@ -222,7 +223,7 @@ class View:
         if same and self._corners[uuid][0] == _turn(items[0]):
             return
         self._note_typed(items[0])
-        if uuid in self._typed:
+        if any(part == uuid for part, _ in self._typed):
             return  # drawing over it would lose it; the caller takes it first
         if not self._dress(items[0], values):
             return
@@ -240,10 +241,10 @@ class View:
         self._looked[uuid] = now
         return True
 
-    def typed(self, look: bool = True) -> dict[str, str]:
+    def typed(self, look: bool = True) -> dict[tuple[str, int], str]:
         """The settings the user has changed in KiCad itself, in its field editor or Properties
-        panel, as the text that is there now, by the part's UUID. Each is given once, and the
-        part is then redrawn by the next show(). Without `look`, only those already noticed."""
+        panel, as the text that is there now, by the part's UUID and the row of buttons. Each is
+        given once, and the part is then redrawn by the next show(). Without `look`, only those already noticed."""
         if look and not self._bare:
             adjustable = [u for u in self._shown if self._components[u].kind.adjustable]
             for symbol in self._fetch(adjustable):
@@ -256,19 +257,21 @@ class View:
         shown = self._shown.get(uuid)
         if not shown or not shown["setting"]:
             return
-        number, _, unit = shown["setting"][0].partition(" ")
         texts = {
-            found[1]: field.text.text
+            found[1:]: field.text.text
             for field in symbol.proto.user_fields
             if (found := self._parse(field.name)) and found[0] == uuid
         }
-        if texts.get("setting", number) != number:
-            self._typed[uuid] = texts["setting"]
-        elif texts.get("unit", unit) != unit:
-            self._typed[uuid] = texts["unit"]  # the wrong text of the two, but clear enough
-        else:
-            return
-        shown["setting"] = None  # what is there is not KiSim's, so have it redrawn
+        typed = {}
+        for i, row in enumerate(shown["setting"]):
+            number, _, unit = row.setting.partition(" ")
+            if texts.get(("setting", i), number) != number:
+                typed[uuid, i] = texts["setting", i]
+            elif texts.get(("unit", i), unit) != unit:
+                typed[uuid, i] = texts["unit", i]  # the wrong text of the two, but clear enough
+        if typed:
+            self._typed.update(typed)
+            shown["setting"] = None  # what is there is not KiSim's, so have it redrawn
 
     def stop(self) -> None:
         """Restore the schematic, keeping anything the user did to the symbols. If KiCad is busy
@@ -319,19 +322,21 @@ class View:
         self._originals = {}
         remove_leftover_controls(self._schematic)
 
-    def control(self, name: str | None) -> tuple[str, int] | None:
+    def control(self, name: str | None) -> tuple[str, int, int] | None:
         """For the name of a clicked field, the UUID of the part whose button or setting it is,
-        and the steps to take: -1 for −, 1 for +, 0 for the setting. None for any other."""
+        the steps to take: -1 for −, 1 for +, 0 for the setting, and the row it is in, from 0.
+        None for any other."""
         found = self._parse(name or "")
         if found is None or found[0] not in self._components:
             return None
-        uuid, role = found
-        return uuid, {"minus": -1, "setting": 0, "unit": 0, "plus": 1}[role]
+        uuid, role, row = found
+        return uuid, {"minus": -1, "setting": 0, "unit": 0, "plus": 1}[role], row
 
-    def _parse(self, name: str) -> tuple[str, str] | None:
-        """The part's UUID and the role of one of KiSim's fields, or None for another's."""
+    def _parse(self, name: str) -> tuple[str, str, int] | None:
+        """The part's UUID, the role and the row of one of KiSim's fields, or None for another's."""
         if name in self._titles:
-            return self._titles[name], "setting"
+            uuid, row = self._titles[name]
+            return uuid, "setting", row
         return symbols.parse_control(name)
 
     def _dress(self, symbol: SchematicSymbolInstance, values: dict) -> bool:
@@ -339,14 +344,10 @@ class View:
         new = self._drawing(symbol, values)
         component = self._components[symbol.id.value]
         if component.kind.adjustable:
-            setting, room, ends = _setting(component, values)
-            state = values.get("input", component.kind.initial_input(component.params))
-            quantity = component.kind.quantity(state, component.params)
-            title = f"{component.reference} {quantity.name}, {quantity.limits()}"
-            self._titles[symbols.TITLE_PREFIX + title] = component.uuid
-            new, fields = symbols.with_controls(
-                symbol, new or symbol.definition.proto, setting, room, ends, title
-            )
+            rows = _settings(component, values)
+            for i, row in enumerate(rows):
+                self._titles[symbols.TITLE_PREFIX + row.title] = component.uuid, i
+            new, fields = symbols.with_controls(symbol, new or symbol.definition.proto, rows)
             symbols.without_controls(symbol.proto)
             for field in fields:
                 symbol.proto.user_fields.add().CopyFrom(field)
@@ -384,7 +385,7 @@ class View:
         return {
             "look": kind.look(values, params),
             "readout": units.reading(values, component.probe) if component.probe else "",
-            "setting": _setting(component, values) if kind.adjustable else None,
+            "setting": _settings(component, values) if kind.adjustable else None,
         }
 
     def _fetch(self, uuids) -> list[SchematicSymbolInstance]:
@@ -403,14 +404,15 @@ def _turn(symbol: SchematicSymbolInstance) -> bytes:
     return symbol.proto.transform.SerializeToString()
 
 
-def _setting(component: Component, values: dict) -> tuple[str, int, tuple[bool, bool]]:
-    """An adjustable part's setting, the most characters it may need, and whether it is at its
-    lowest and at its highest."""
-    kind, params = component.kind, component.params
-    state = values.get("input", kind.initial_input(params))
-    quantity, value = kind.quantity(state, params), kind.value(state, params)
-    room = max(len(quantity.text(v)) for v in (quantity.low, quantity.high, quantity.default))
-    return quantity.text(value), room, quantity.ends(value)
+def _settings(component: Component, values: dict) -> list[symbols.Row]:
+    """What an adjustable part is set to, a row for each of its settings."""
+    kind, params, rows = component.kind, component.params, []
+    for state in kind.rows(values.get("input", kind.initial_input(params)), params):
+        quantity, value = kind.quantity(state, params), kind.value(state, params)
+        room = max(len(quantity.text(v)) for v in (quantity.low, quantity.high, quantity.default))
+        title = f"{component.reference} {quantity.name}, {quantity.limits()}"
+        rows.append(symbols.Row(quantity.text(value), room, quantity.ends(value), title))
+    return rows
 
 
 def remove_leftover_controls(schematic: Schematic) -> int:

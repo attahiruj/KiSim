@@ -85,7 +85,7 @@ def test_a_picture_goes_where_there_is_room():
 
 @needs_kicad
 def test_a_display_shows_its_screen_beside_its_symbol_and_stop_leaves_no_trace(tmp_path):
-    sheet = Path(shutil.copy(EXAMPLES / "08_display_test" / "08_display_test.kicad_sch", tmp_path))
+    sheet = Path(shutil.copy(EXAMPLES / "06_display_test" / "06_display_test.kicad_sch", tmp_path))
     with open_kicad(sheet) as kicad:
         schematic = kicad.get_schematic()
 

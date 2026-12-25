@@ -11,6 +11,7 @@ import sys
 import time
 import uuid as uuid_module
 from pathlib import Path
+from typing import Any
 
 from kipy.errors import ApiError, ConnectionError
 
@@ -138,7 +139,7 @@ class App:
         self._right_at = (0, 0)  # where on the screen that was
         self._left_since: tuple[float, bool] | None = None  # see _after_menu()
         self._root = None  # the panel's Tk root, once there is one
-        self._setting: str | None = None  # the part whose setting was clicked last, if it was
+        self._setting: tuple[str, int] | None = None  # the part and row of a setting clicked last
         self._looked_at = 0.0  # when KiCad was last asked for settings typed there
         self._refused = ("", 0.0)  # what was wrong with one, and until when to say so
         self._quick_until = 0.0
@@ -236,9 +237,9 @@ class App:
         part = clicked if clicked != self._left_alone else None
         control = self._view.control(clicked)
         if clicked is not None:
-            self._setting = control[0] if control and not control[1] else None
+            self._setting = (control[0], control[2]) if control and not control[1] else None
         if self._setting:
-            self._probed = self._setting
+            self._probed = self._setting[0]
         # KiCad keeps what KiSim does nothing with: it stays selected, its text can be changed in
         # the Properties panel, and a double click opens KiCad's editor
         if self._takes_clicks(part):
@@ -257,8 +258,8 @@ class App:
             self._programs.show(part)
         elif control is not None and control[1]:
             # One of an adjustable part's buttons
-            uuid, steps = control
-            new = self._count_taps(uuid, steps)
+            uuid, steps, row = control
+            new = self._count_taps(uuid, (steps, row))
             self._schematic.clear_selection()
             self._probed = uuid
             try:
@@ -268,7 +269,7 @@ class App:
                     raise  # else the step still counts; the next show() finishes the shield
             if new:
                 self._acted = True
-                self._adjust(uuid, steps)
+                self._adjust(uuid, steps, row)
         elif self._circuit.timed and not paused and not self._failure:
             self._solve()  # values change by themselves over time
         if self._is_clicking():
@@ -329,7 +330,7 @@ class App:
         self._schematic.clear_selection()
         return None
 
-    def _count_taps(self, uuid: str, what: int | str) -> bool:
+    def _count_taps(self, uuid: str, what: tuple[int, int] | str) -> bool:
         """KiCad reported a click on a part or one of its buttons. Count further taps here from
         now on, as KiCad must not get them: it would open an editor. Returns whether this click
         is a new one, rather than a tap that is counted already."""
@@ -348,7 +349,7 @@ class App:
                 self._release(*before)
         return True
 
-    def _release(self, uuid: str, what: int | str) -> None:
+    def _release(self, uuid: str, what: tuple[int, int] | str) -> None:
         """Let KiCad have clicks on a part or its buttons again."""
         if what == BODY:
             self._view.unlock(uuid)
@@ -402,40 +403,46 @@ class App:
     def _follow_taps(self) -> None:
         """Do what is being tapped once more for each further tap: click the part, or step its
         value. When the taps are over, KiCad gets its clicks again."""
-        uuid, steps = self._tapped
+        uuid, what = self._tapped
         over = self._taps.over  # before taking, so that no last tap is missed
         count = self._taps.take()
         if count:
-            if steps == BODY:
+            if what == BODY:
                 self._click(uuid, count)
             else:
-                self._adjust(uuid, steps * count)
+                self._adjust(uuid, what[0] * count, what[1])
         if over:
-            self._release(uuid, steps)
+            self._release(uuid, what)
             self._taps = self._tapped = None
 
-    def _adjust(self, uuid: str, steps: int) -> None:
-        """Step an adjustable part's setting, and show it at once, even between redraws."""
+    def _adjust(self, uuid: str, steps: int, row: int) -> None:
+        """Step one of an adjustable part's settings, and show it at once, even between redraws."""
         try:
             self._take_typed()  # so that the step is from there
         except ApiError as error:
             if not link.is_busy(error):
                 raise  # else the step counts all the same
         component = self._components[uuid]
-        self._inputs[uuid] = component.kind.adjust(self._inputs[uuid], steps, component.params)
+        self._inputs[uuid] = component.kind.adjust(self._row(uuid, row), steps, component.params)
         self._changed(uuid)
         self._view.show(uuid, self._parts[uuid])
 
-    def _typed(self, uuid: str, value: float) -> None:
-        """Set a part's setting to a value that was typed."""
+    def _typed(self, uuid: str, row: int, value: float) -> None:
+        """Set one of a part's settings to a value that was typed."""
         component = self._components[uuid]
-        self._inputs[uuid] = component.kind.with_value(self._inputs[uuid], value, component.params)
+        state = self._row(uuid, row)
+        self._inputs[uuid] = component.kind.with_value(state, value, component.params)
         self._changed(uuid)  # the next tick shows it
 
-    def _quantity(self, uuid: str) -> Quantity:
-        """What an adjustable part's buttons and setting are for."""
+    def _row(self, uuid: str, row: int) -> Any:
+        """An adjustable part's input, as one of its rows of buttons is to be given it."""
         component = self._components[uuid]
-        return component.kind.quantity(self._inputs[uuid], component.params)
+        return component.kind.rows(self._inputs[uuid], component.params)[row]
+
+    def _quantity(self, uuid: str, row: int) -> Quantity:
+        """What a row of an adjustable part's buttons is for."""
+        component = self._components[uuid]
+        return component.kind.quantity(self._row(uuid, row), component.params)
 
     def _take_typed(self, look: bool = True) -> None:
         """Use the settings that were typed into KiCad's own field editor or Properties panel."""
@@ -444,17 +451,17 @@ class App:
             # Only now: while its editor is open KiCad refuses this, though it still tells what is
             # selected, so every tick must ask for KiSim to know
             self._looked_at = time.monotonic()
-        for uuid, text in found.items():
-            component, quantity = self._components[uuid], self._quantity(uuid)
+        for (uuid, row), text in found.items():
+            component, quantity = self._components[uuid], self._quantity(uuid, row)
             # Its unit, as it stands beside the number
-            unit = quantity.shown(component.kind.value(self._inputs[uuid], component.params))[1]
+            unit = quantity.shown(component.kind.value(self._row(uuid, row), component.params))[1]
             try:
                 value = quantity.read(text, unit)
             except ValueError as error:
                 message = f"{component.reference}: {error}"
                 self._refused = (message, time.monotonic() + REFUSED_FOR)
             else:
-                self._typed(uuid, value)
+                self._typed(uuid, row, value)
 
     def _wait(self) -> None:
         """Wait for the next tick, which comes sooner after a mouse click. Meanwhile KiSim's own
@@ -558,8 +565,8 @@ class App:
     def _message(self, paused: bool) -> str:
         """What the floating window says under its icons."""
         if self._busy_since and self._setting:
-            quantity = self._quantity(self._setting)  # KiCad's editor for it is open
-            name = self._components[self._setting].reference
+            quantity = self._quantity(*self._setting)  # KiCad's editor for it is open
+            name = self._components[self._setting[0]].reference
             return f"{name}: type its {quantity.name},\n{quantity.limits()}"
         if self._busy_since and time.monotonic() - self._busy_since > BUSY_AFTER:
             return BUSY

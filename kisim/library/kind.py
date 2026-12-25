@@ -126,7 +126,13 @@ class Kind:
         """ngspice commands that put `state` into the circuit."""
         return []
 
-    # --- An adjustable part gives these three, and gets the rest from them
+    # --- An adjustable part gives the next three, and gets the rest from them
+
+    def rows(self, state: Any, params: dict) -> tuple[Any, ...]:
+        """One state for each row of − and + buttons, for the methods below to be given: they
+        are about that row's setting. Whatever they return is a state of the whole part. Most
+        parts have one setting, so one row."""
+        return (state,)
 
     def quantity(self, state: Any, params: dict) -> Quantity:
         """What an adjustable part's buttons change, with its unit and limits."""
