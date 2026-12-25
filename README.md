@@ -55,6 +55,9 @@ what to fix.
 - **Run your own program** on an Arduino Uno or Nano, or an ATmega328P: click it during a run, load
   the `.hex` file the Arduino IDE exports, and use its serial monitor. See
   [docs/microcontrollers.md](https://github.com/attahiruj/KiSim/blob/main/docs/microcontrollers.md).
+- **See displays as they are**: character LCDs and OLEDs show their module on the sheet, with every
+  dot your program draws. See
+  [docs/parts.md](https://github.com/attahiruj/KiSim/blob/main/docs/parts.md#displays).
 - **Probe** by clicking a wire or part, or place test points and voltmeters to see values on the
   sheet.
 - **Use the oscilloscope**: up to 8 channels, trigger, autoset, cursors, math, XY and CSV export.
@@ -77,6 +80,8 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 | `dc_parts` | Clickable parts at DC: switches, a battery and a current source to adjust, a potentiometer dimming a lamp through a MOSFET, a buzzer, a zener and a fuse to blow |
 | `arduino_nightlight` | An Arduino Uno running a real sketch: it dims an LED by a photoresistor, answers a button and talks on its serial port |
 | `arduino_weather` | An Arduino Uno reading a BME280 over I2C: change the weather, read it on the serial port, and see the bus on the scope |
+| `arduino_lcd` | An Arduino Uno writing the temperature on a 16x2 LCD, with its contrast to turn |
+| `arduino_oled` | An Arduino Uno drawing a voltmeter on an OLED display, with Adafruit's libraries |
 | `sensors` | A night light on a photoresistor, an LM35 and a thermistor to warm and cool, and a DHT11 sending its bits to the scope |
 
 ## Limits

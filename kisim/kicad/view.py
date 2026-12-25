@@ -2,7 +2,8 @@
 
 While a run is active, every simulated symbol whose kind has a drawing (see kisim.library) gets
 that drawing in place of its own, such as an LED that glows or a button that shows whether it is
-pressed. A part with a readout keeps its drawing and gains the live values beside it. An
+pressed. A display gets a picture of itself beside its symbol, with what is on its screen (see
+pictures.py). A part with a readout keeps its drawing and gains the live values beside it. An
 adjustable part, such as a source or a potentiometer, gains − and + buttons with its setting
 between them: fields of its own, which control() recognises when one is clicked. The user's pins,
 fields and value stay untouched, and symbols excluded from simulation are never looked at.
@@ -34,6 +35,8 @@ Start, and removes KiSim's button fields from every symbol on the sheet, whereve
 
 from __future__ import annotations
 
+import time
+
 from kipy.common_types import Commit
 from kipy.errors import ApiError
 from kipy.proto.common import ApiStatusCode
@@ -44,7 +47,9 @@ from kipy.schematic_types import SchematicSymbol, SchematicSymbolInstance
 
 from kisim.circuit import units
 from kisim.circuit.model import Component
-from kisim.kicad import link, symbols
+from kisim.kicad import link, pictures, symbols
+
+TURNED_EVERY = 1.0  # seconds
 
 
 class View:
@@ -52,13 +57,18 @@ class View:
         """Draws the `components` whose kind has a drawing, and those with a readout."""
         self._schematic = schematic
         self._components = {
-            c.uuid: c for c in components if c.kind.body_mm > 0 or c.probe or c.kind.adjustable
+            c.uuid: c
+            for c in components
+            if c.kind.body_mm > 0 or c.probe or c.kind.adjustable or c.kind.pictured
         }
         self._drawn = list(self._components)  # UUIDs of the symbols KiSim draws on
         self._shown: dict[str, dict] = {}  # drawn symbol's UUID to the values on the canvas
         self._typed: dict[str, str] = {}  # see typed()
         self._titles: dict[str, str] = {}  # part's UUID by the name of its setting's field
         self._originals: dict[str, SchematicSymbol] = {}  # each definition as it was at Start
+        # Where each picture is, by its part's UUID, with how the symbol was turned at the time
+        self._corners: dict[str, tuple[bytes, tuple[float, float]]] = {}
+        self._looked: dict[str, float] = {}  # when, at how it is turned
         self._commit = None
         # The symbols as the user left them, once Stop has dropped the commit and until it is done
         self._edited: dict[str, SchematicSymbolInstance] | None = None
@@ -74,7 +84,7 @@ class View:
         self._second = None
         self._ahead, self._bare = {}, []
         self._touched, self._locked = [], set()
-        self._shown, self._typed = {}, {}
+        self._shown, self._typed, self._corners = {}, {}, {}
         initial = initial or {}
         self._commit = self._schematic.begin_commit()
         try:
@@ -191,13 +201,16 @@ class View:
             return
         self._finish_shield()
         wanted = self._wanted(uuid, values)
-        if self._shown.get(uuid) == wanted:
+        same = self._shown.get(uuid) == wanted
+        if same and not self._may_be_turned(uuid):
             return
 
         # Fetch the symbol again each time, because the user may have moved or deleted it
         items = self._fetch([uuid])
         if not items:
             return  # deleted during the run; show it again if they undo that
+        if same and self._corners[uuid][0] == _turn(items[0]):
+            return
         self._note_typed(items[0])
         if uuid in self._typed:
             return  # drawing over it would lose it; the caller takes it first
@@ -206,6 +219,16 @@ class View:
         link.update_items(self._schematic, items)
         self._shown[uuid] = wanted
         self._ahead.pop(uuid, None)  # that was how it looked before
+
+    def _may_be_turned(self, uuid: str) -> bool:
+        """Whether to look, once in a while, if a symbol was turned: its picture turned with it,
+        and is to be upright again. KiCad 11 may not repaint a symbol turned during a run at
+        KiSim's later changes to it, until the next Start; nothing in its API makes it."""
+        now = time.monotonic()
+        if uuid not in self._corners or now - self._looked.get(uuid, 0.0) < TURNED_EVERY:
+            return False
+        self._looked[uuid] = now
+        return True
 
     def typed(self, look: bool = True) -> dict[str, str]:
         """The settings the user has changed in KiCad itself, in its field editor or Properties
@@ -326,11 +349,23 @@ class View:
         """The definition to show for `symbol`, or None to leave it as it is."""
         component = self._components[symbol.id.value]
         new = symbols.redraw(symbol, component.kind, values, component.params)
+        if component.kind.pictured:
+            new = self._with_picture(symbol, component)
         if component.probe:
             # Without a drawing of its own, the current one keeps its look; its old readout goes
             text = units.reading(values, component.probe)
             new = symbols.with_readout(symbol, new or symbol.definition.proto, text)
         return new
+
+    def _with_picture(self, symbol: SchematicSymbolInstance, component: Component):
+        uuid, plain = component.uuid, self._originals[component.uuid].proto
+        picture = component.kind.picture(component.params)
+        turned = _turn(symbol)
+        if uuid not in self._corners or self._corners[uuid][0] != turned:
+            taken = pictures.areas(self._schematic, uuid)
+            corner = pictures.place(symbol.proto, plain, picture.width, picture.height, taken)
+            self._corners[uuid] = turned, corner
+        return pictures.with_picture(symbol.proto, plain, picture, self._corners[uuid][1])
 
     def _wanted(self, uuid: str, values: dict) -> dict:
         """What the symbol shows. It is redrawn only when this changes."""
@@ -352,6 +387,10 @@ class View:
             if error.code == ApiStatusCode.AS_BAD_REQUEST:  # none of them exist any more
                 return []
             raise
+
+
+def _turn(symbol: SchematicSymbolInstance) -> bytes:
+    return symbol.proto.transform.SerializeToString()
 
 
 def _setting(component: Component, values: dict) -> tuple[str, int, tuple[bool, bool]]:

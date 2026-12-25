@@ -6,7 +6,7 @@ A part is one Python file. It needs no other change to KiSim, and you can try it
 - Three worked examples: [a row](#1-a-row), [a subclass](#2-a-subclass), [a new sensor on a bus](#3-a-new-sensor-on-a-bus)
 - [Try it](#try-it), and [share it](#share-it)
 - Reference: [chips and time](#chips-and-time), [buses](#buses),
-  [microcontrollers](#a-microcontroller), [any other kind](#a-new-kind)
+  [displays](#displays), [microcontrollers](#a-microcontroller), [any other kind](#a-new-kind)
 
 ## What to write
 
@@ -234,6 +234,22 @@ pass it as the device of either I2C or SPI. `sensors/barometer.py` does both wit
 
 `logic/bench.py` has the other end of each bus: `I2cMaster`, `SpiMaster` and `OneWireMaster`.
 `tests/library/sensors/test_bus_sensors.py` checks these sensors' readings against datasheets with them.
+
+## Displays
+
+A display is a Chip that also has `pictured = True` and a `picture()`: see
+`kisim/library/displays/`. Its controller is the family, and each panel a row, so another size of
+SSD1306 or HD44780 is only data. For a new controller, subclass `Display`:
+
+- `params()` includes `"screen": Screen()`. The model puts what is on the screen in `screen.frame`, and
+  `None` in `stop()`. The two run in different threads, so give it a new value that nothing changes
+  afterwards, such as a tuple, and only when something changed.
+- `picture(params)` gives a `Picture` of the module from that: boxes and discs in mm, from its top left
+  corner, the board first and what lies on it after. Take the sizes from the datasheet's drawing, and
+  scale them with `scaled()`. It must always be as big, whatever it shows.
+
+KiSim draws that on the sheet beside the symbol, upright, each time the frame changes, up to five times a
+second. KiCad takes about 20 ms for a thousand shapes, so join neighbouring pixels: `runs()` does.
 
 ## A microcontroller
 

@@ -19,9 +19,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from kisim.library.displays import character, oled
 from kisim.library.indicators import buzzer, lamp, led
 from kisim.library.inputs import button, changeover, potentiometer, switch
 from kisim.library.instruments import oscilloscope, probe
+from kisim.library.interfaces import expander
 from kisim.library.kind import Kind
 from kisim.library.mcus import avr
 from kisim.library.passives import capacitor, crystal, fuse, inductor, resistor
@@ -45,6 +47,7 @@ _MODULES = (
     button, switch, changeover, potentiometer,
     temperature, thermistor, photoresistor, humidity,
     thermometer, onewire_thermometer, barometer,
+    character, oled, expander,
     avr,
     probe, oscilloscope,
 )  # fmt: skip

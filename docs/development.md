@@ -58,7 +58,7 @@ plugin.json            KiCad's manifest: actions, icons, runtime
 requirements.txt       what KiCad installs into the plugin's environment
 actions/               the scripts KiCad runs; each only calls kisim.actions
 resources/icons/       toolbar icons
-resources/symbols/     KiSim's symbol library, with the oscilloscope
+resources/symbols/     KiSim's symbol library: the oscilloscope and display modules
 pyproject.toml         the PyPI package, and settings for the development tools
 .github/workflows/     tests on each push, and releases on each version tag
 tools/package.py       builds the package for KiCad's Plugin and Content Manager
@@ -72,6 +72,7 @@ kisim/
   library/             one module per kind of part, by category
     kind.py            the interface every kind implements
     sketch.py          the shapes kinds draw themselves with
+    picture.py         the shapes of a part's picture beside its symbol, such as a display's
     ratings.py         rated volts and amps, shared by lamps and buzzers
     variant.py         families: one kind for several part numbers, a row of data each
     sensor.py          what sensors share: the quantities they sense, and how analog ones answer
@@ -79,10 +80,11 @@ kisim/
     user.py            parts from the user's own files
     chip.py            what parts with a behaviour of their own share, such as digital sensors
     sources/  passives/  semiconductors/  indicators/  inputs/  sensors/  mcus/
-    instruments/
+    displays/  interfaces/  instruments/
   logic/               behaviour models: events in simulated time, pins and digital nets
     model.py           what a chip's behaviour is written with
     bench.py           tries a model by itself, with controllers for I2C, SPI and 1-Wire
+    whole_bytes.py     buses that need no pins, so that displays keep up
     protocols/         I2C, SPI, 1-Wire and register maps, for a model to plug in
   engine/              solvers: DC steady states, and real-time transients (ngspice)
     cosim.py           runs chips' models beside ngspice, on one clock
@@ -127,6 +129,10 @@ change what Python calls, raise `VERSION` in `native/kisim.c` and `kisim/native.
 `native/avr.c` runs the processor. `native/buses.c` puts its I2C, SPI and serial ports on its pins bit
 by bit, as simavr itself passes only whole bytes.
 
+Where only KiSim's own devices listen to such a port, though, each byte does go over whole, at the time
+its last bit would have: a display takes some 25,000 clock edges to fill, which Python could not follow.
+`logic/whole_bytes.py` says when. A scope on the bus, or a second processor, brings the bits back.
+
 ## Examples
 
 `tools/make_examples.py` builds every example but `led_button` through a headless KiCad from a
@@ -139,7 +145,7 @@ circuit. Rebuilding an example overwrites its sheet, so close it in KiCad first.
 `tools/sheet_text.py sheet...` lists text that lies on its side or covers something, including the
 buttons and drawings KiSim adds during a run; `--fix` moves it. `make_examples.py` uses it, and
 `tests/kicad/test_sheet_text.py` checks every example. The sheets keep
-a copy of each symbol they use, so they open without KiSim's library; their oscilloscopes name it
+a copy of each symbol they use, so they open without KiSim's library; the parts from it name it
 `PCM_KiSim`, as the installed package calls it.
 
 `tests/session/test_examples.py` reads each sheet as Start does, simulates it, and checks what its
@@ -156,6 +162,8 @@ notes promise:
 - `sensors`: darkness lights the LED, the LM35 and the thermistor follow their temperature, and
   the DHT11 sends the reading it was set to.
 - `arduino_weather`: the Uno tells what the BME280 was set to, and lights the LED at frost.
+- `arduino_lcd`: the LCD shows the LM35's temperature, and nothing with the contrast turned away.
+- `arduino_oled`: the bar on the OLED is as long as the potentiometer is turned.
 
 The tests find parts by what they are and what they connect to, such as the red LED or the
 button that feeds the buzzer, rather than by reference, so re-annotating a sheet does not break

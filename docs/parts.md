@@ -2,6 +2,7 @@
 
 - [The floating window](#the-floating-window): pause, restart, stop and settings
 - [Clicking parts](#clicking-parts): what clicks, − and + and double clicks do during a run
+- [Displays](#displays): modules drawn on the sheet, with what is on their screen
 - [Probes](#probes): reading voltages and currents
 - [Set up your own schematic](#set-up-your-own-schematic): the symbols KiSim knows, and its fields
 - [Add your own parts](#add-your-own-parts): a folder for part models you write or are given
@@ -98,6 +99,31 @@ next Start and Stop clears them.
 The circuit goes on while KiCad's editor is open, but the sheet shows it only once that is closed.
 KiSim counts quick clicks on Linux only. Elsewhere, wait half a second between clicks.
 
+## Displays
+
+During a run, a character LCD or an OLED gets a picture of its module beside its symbol, on the sheet
+itself: the board, the bezel, and every dot of the screen as your program writes it. It takes the side
+of the symbol where it covers least, up to some 3 cm away, so leave it some room: about 5 x 2 cm for
+a 16x2 LCD, 6 x 4 cm for a 20x4 one, and 4 x 4 cm for a 0.96 inch OLED.
+
+They work as the real ones do, and so do the libraries for them. LiquidCrystal, LiquidCrystal_I2C and
+Adafruit's SSD1306 were tried unmodified. That goes for the usual reasons for a blank screen too:
+
+- An LCD's `VO` pin sets its contrast. Near ground the text is dark, near 5 V nothing shows. Put a
+  potentiometer on it, or tie it to ground.
+- An LCD's backlight shines by the current through its LED pins. The modules here have the resistor for
+  it. It dims with PWM.
+- An LCD loses what it is sent while it is busy: the first 10 ms after power-up, and 1.5 ms after it is
+  cleared. Its modules with an I2C backpack answer at address 0x27.
+- An OLED stays dark until its charge pump is on, as libraries do when told `SSD1306_SWITCHCAPVCC`. It
+  answers at 0x3C.
+
+`KiSim.Color` picks the glass of an LCD, `green` or `blue`, or an OLED's pixels: `white`, `blue` or
+`yellow`.
+
+If you turn a display's symbol during a run, KiCad may stop repainting its screen. Stop and Start puts
+that right.
+
 ## Probes
 
 There are two ways to measure, and both work while paused:
@@ -158,6 +184,10 @@ you can undo with Ctrl+Z:
 | `Sensor_Temperature:TMP102xxDRL`, `TMP112xxDRL`, `LM75B`, `LM75C` | Temperature sensor on I2C, address 0x48 and up by its address pins, with its alert output |
 | `Sensor_Temperature:DS18B20`, `DS18B20U`, `DS18B20Z`, `DS1822`, `DS1822Z`, `MAX31820` | 1-Wire temperature sensor. Several can share a wire: each has a number of its own |
 | `MCU_Module:Arduino_UNO_R3`, `_R2`, `Arduino_Nano_v3.x`, `v2.x`, `MCU_Microchip_ATmega:ATmega328P` and `ATmega2560` variants, `MCU_Microchip_ATtiny:ATtiny85` variants | [Microcontroller](microcontrollers.md), running your program |
+| `Display_Character:WC1602A`, `RC1602A`, `LCD-016N002L`, `HY1602E` (blue), `NHD-0420H1Z` (20x4) | [Character LCD](#displays) with an HD44780, on 4 or 8 data lines |
+| `KiSim:LCD_16x2_I2C`, `LCD_20x4_I2C` | The same with an I2C backpack, from KiSim's own library |
+| `KiSim:OLED_128x64_I2C`, `Display_Graphic:ER_OLEDM0.91_1x-I2C` (128x32), `OLED-128O064D` (the bare panel, on I2C or 4-wire SPI) | [OLED display](#displays) with an SSD1306 |
+| `Interface_Expansion:PCF8574P`, `T`, `TS`, and `PCF8574A` variants | Eight more pins on I2C, address 0x20 and up, or 0x38 and up |
 | `Device:Crystal`, `Crystal_Small` | Nothing: a microcontroller's clock is a setting |
 | `Switch:SW_Push` | Push button, which comes back up by itself |
 | `Switch:SW_SPST`, `SW_DIP_x01` | Switch, starting open |
@@ -195,6 +225,10 @@ tune a part, stop, edit its fields in its Properties, and start again. For other
 | I2C thermometer | `KiSim.Role=thermometer`, `KiSim.Part=TMP102`, `TMP112`, `LM75B` or `LM75C`, optionally `KiSim.Temperature=25` |
 | 1-Wire thermometer | `KiSim.Role=onewire`, `KiSim.Part=DS18B20`, `DS1822` or `MAX31820`, optionally `KiSim.Temperature=25`. Pins `VDD`, `DQ`, `GND`. |
 | Microcontroller | `KiSim.Role=avr`, `KiSim.Part=ATmega328P`, `ATmega2560`, `ATtiny85`, `Arduino Uno` or `Arduino Nano`, `KiSim.Firmware` with the program's file, optionally `KiSim.Clock=16MHz` |
+| Character LCD | `KiSim.Role=characterlcd`, `KiSim.Part=LCD 16x2`, `LCD 16x2 blue` or `LCD 20x4`, optionally `KiSim.Color` |
+| Character LCD on I2C | `KiSim.Role=backpacklcd`, `KiSim.Part=LCD 16x2 I2C` or `LCD 20x4 I2C`, optionally `KiSim.Color`. Pins `VCC`, `GND`, `SDA`, `SCL`. |
+| OLED module | `KiSim.Role=oledmodule`, `KiSim.Part=SSD1306 128x64` or `SSD1306 128x32`, optionally `KiSim.Color`. Pins `VCC`, `GND`, `SDA`, `SCL`. |
+| PCF8574 | `KiSim.Role=expander`, `KiSim.Part=PCF8574` or `PCF8574A` |
 | Push button | `KiSim.Role=button`, optionally `KiSim.Mode=latch` to stay down until clicked again |
 | Switch | `KiSim.Role=switch` |
 | Changeover switch | `KiSim.Role=changeover`. Pins `A`, `B` (common), `C`. |

@@ -11,6 +11,7 @@ from typing import Any
 from kisim.circuit.errors import ModelError
 from kisim.circuit.quantity import Quantity
 from kisim.circuit.schematic import Part
+from kisim.library.picture import Picture
 from kisim.library.sketch import Shape
 
 
@@ -48,6 +49,9 @@ class Kind:
     # A pin y points towards, for parts whose pins are not all on one line; None uses the
     # screen-based rule in library.sketch
     side: int | None = None
+
+    # True for a part with a picture of itself beside its symbol during a run, such as a display
+    pictured = False
 
     # --- Clicks during a run
     # Whether clicking the part's body changes its input, such as a switch. Parts whose input
@@ -165,6 +169,11 @@ class Kind:
         """The part's drawing, in body units (see library.sketch). `facing` is +1 or -1: the
         direction along x that goes right, or up, on screen."""
         return []
+
+    def picture(self, params: dict) -> Picture:
+        """What a `pictured` part looks like now. It is redrawn only when look() changes, and must
+        always be as big."""
+        raise NotImplementedError(self.role)
 
 
 def net(part: Part, names: tuple[str, ...]) -> str:

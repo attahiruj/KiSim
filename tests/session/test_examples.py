@@ -19,6 +19,7 @@ from kisim.circuit import convert, model
 from kisim.engine import Engine
 from kisim.engine.transient import TransientEngine
 from kisim.kicad import link
+from kisim.library.displays import font
 from kisim.scope import analysis, channels
 
 pytestmark = needs_kicad
@@ -342,5 +343,69 @@ def test_the_weather_station_tells_what_its_sensor_senses_and_warns_of_frost():
         engine.set_input(sensor.uuid, sensor.kind.typed("-7.5", state, sensor.params))
         assert told(3)[-1] == "-7.5 C  1013 hPa  50 %  frost!"
         assert engine.read()[led.uuid]["i"] > 1e-3
+    finally:
+        engine.stop()
+
+
+@pytest.mark.chips
+@pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
+def test_the_lcd_shows_the_temperature_unless_its_contrast_is_wrong():
+    circuit, parts = _circuit("arduino_lcd")
+    (board,), (lcd,) = (_kinds(parts, r) for r in ("avr", "characterlcd"))
+    (sensor,), (contrast,) = (_kinds(parts, r) for r in ("tempsensor", "potentiometer"))
+    board.params["program"].load(EXAMPLES / "arduino_lcd" / "thermometer" / "thermometer.ino.hex")
+    codes = {font.shape(code): chr(code) for code in (*range(0x20, 0x7F), 0xDF)}
+    engine = TransientEngine(circuit, speed=math.inf)
+    screen = lcd.params["screen"]
+
+    def shows(done):
+        deadline = time.monotonic() + 20
+        while screen.frame is None or not done(screen.frame):
+            assert time.monotonic() < deadline, f"too slow; it shows {screen.frame}"
+            time.sleep(0.005)
+            engine.step()
+
+    def text(frame):
+        return "".join(codes.get(dots, "?") for dots in frame.cells)
+
+    engine.start()
+    try:
+        # The bar has a column for each degree
+        shows(lambda f: re.match(r"\? 2[45]\.\d\xdfC +\?{5} ", text(f)) and f.light > 0.9)
+        engine.set_input(sensor.uuid, sensor.kind.typed("61", engine.inputs()[sensor.uuid],
+                                                        sensor.params))  # fmt: skip
+        shows(lambda f: re.match(r"\? 6[01]\.\d", text(f)))
+        engine.set_input(contrast.uuid, (0.9, 0.1))
+        shows(lambda f: f.contrast == 0)
+    finally:
+        engine.stop()
+
+
+@pytest.mark.chips
+@pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
+def test_the_oled_draws_what_the_potentiometer_gives():
+    circuit, parts = _circuit("arduino_oled")
+    (board,), (oled,), (pot,) = (_kinds(parts, r) for r in ("avr", "oledmodule", "potentiometer"))
+    board.params["program"].load(EXAMPLES / "arduino_oled" / "gauge" / "gauge.ino.hex")
+    engine = TransientEngine(circuit, speed=math.inf)
+    screen = oled.params["screen"]
+
+    def bar_reaches(columns):
+        """How far the bar is filled, on its middle line, from column 78 on."""
+        deadline = time.monotonic() + 20
+        while True:
+            assert time.monotonic() < deadline, "too slow"
+            time.sleep(0.005)
+            engine.step()
+            if screen.frame is not None and screen.frame.rows:
+                line = f"{screen.frame.rows[7]:0128b}"[78:126]
+                if abs(len(line) - len(line.lstrip("1")) - columns) <= 1:
+                    return
+
+    engine.start()
+    try:
+        bar_reaches(24)
+        engine.set_input(pot.uuid, (0.75, 0.1))
+        bar_reaches(36)
     finally:
         engine.stop()

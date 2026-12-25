@@ -623,6 +623,177 @@ EXAMPLES = [
         revision="1",
         date="2026-12-25",
     ),
+    Example(
+        "arduino_lcd",
+        "Arduino Uno: a thermometer with a character LCD",
+        "KiSim example: a thermometer, an Arduino Uno with an LM35 sensor and a 16x2 LCD\n"
+        "\n"
+        "U1 runs thermometer/thermometer.ino, compiled to the .hex file beside it. It writes to the\n"
+        "LCD over four data lines, with the LiquidCrystal library.\n"
+        "\n"
+        "Press Start, and DS1's module appears beside its symbol, with what is on its screen. Then:\n"
+        "- Click U2's - and + for another temperature, or double-click the value to type one.\n"
+        "- Turn RV1, the contrast: too high a voltage, and nothing shows. That is the usual reason\n"
+        "  for a blank LCD.",
+        [
+            P(
+                "MCU_Module:Arduino_UNO_R3",
+                "U1",
+                (30, 28),
+                {
+                    "+5V": "5V",
+                    "A0": "SENSOR",
+                    "D12": "RS",
+                    "D11": "E",
+                    "D5": "DB4",
+                    "D4": "DB5",
+                    "D3": "DB6",
+                    "D2": "DB7",
+                    "6": GROUND,
+                },
+                fields={"KiSim.Firmware": "thermometer/thermometer.ino.hex"},
+            ),
+            P(
+                "Display_Character:WC1602A",
+                "DS1",
+                (58, 30),
+                {
+                    "VSS": GROUND,
+                    "VDD": "5V",
+                    "VO": "CONTRAST",
+                    "RS": "RS",
+                    "R/W": GROUND,
+                    "E": "E",
+                    "D4": "DB4",
+                    "D5": "DB5",
+                    "D6": "DB6",
+                    "D7": "DB7",
+                    "LED(+)": "5V",
+                    "LED(-)": GROUND,
+                },
+                "LCD 16x2",
+            ),
+            P(
+                "Device:R_Potentiometer",
+                "RV1",
+                (68, 19),
+                {"1": "5V", "2": "CONTRAST", "3": GROUND},
+                "10k",
+                fields={"KiSim.Position": "0.1"},
+            ),
+            P(
+                "Sensor_Temperature:LM35-LP",
+                "U2",
+                (18, 44),
+                {"1": "5V", "2": "SENSOR", "3": GROUND},
+                "LM35",
+            ),
+        ],
+        wires=[
+            ["U1.+5V", (32, 15), (73, 15), (73, 27), "DS1.LED(+)"],
+            [(58, 15), "DS1.VDD"],
+            [(68, 15), "RV1.1"],
+            ["RV1.2", (71, 19), (71, 24), "DS1.VO"],
+            ["DS1.LED(-)", (65, 28)],
+            ["DS1.R/W", (46, 25), (46, 38)],
+            [(18, 39), "U2.1"],
+            ["U2.2", (43, 44), (43, 28), "U1.A0"],
+            *(
+                [(19, y), f"U1.{pin}"]
+                for y, pin in (
+                    (24, "D2"),
+                    (25, "D3"),
+                    (26, "D4"),
+                    (27, "D5"),
+                    (33, "D11"),
+                    (34, "D12"),
+                )
+            ),
+            *(
+                [(42, y), f"DS1.{pin}"]
+                for y, pin in (
+                    (24, "E"),
+                    (26, "RS"),
+                    (33, "D4"),
+                    (34, "D5"),
+                    (35, "D6"),
+                    (36, "D7"),
+                )
+            ),
+        ],
+        grounds=["U1.6", "DS1.VSS", "RV1.3", "U2.3", (65, 28), (46, 38)],
+        labels=[
+            ("5V", (36, 15)),
+            ("5V", (18, 39)),
+            ("SENSOR", (24, 44)),
+            ("CONTRAST", (64, 24)),
+            ("DB7", (19, 24)),
+            ("DB6", (19, 25)),
+            ("DB5", (19, 26)),
+            ("DB4", (19, 27)),
+            ("E", (19, 33)),
+            ("RS", (19, 34)),
+            ("E", (48, 24)),
+            ("RS", (48, 26)),
+            ("DB4", (48, 33)),
+            ("DB5", (48, 34)),
+            ("DB6", (48, 35)),
+            ("DB7", (48, 36)),
+        ],
+        notes_at=(8, 56),
+        revision="1",
+        date="2026-12-25",
+    ),
+    Example(
+        "arduino_oled",
+        "Arduino Uno: a voltmeter that draws on an OLED",
+        "KiSim example: a voltmeter, an Arduino Uno with an OLED display on its I2C bus\n"
+        "\n"
+        "U1 runs gauge/gauge.ino, compiled to the .hex file beside it, with Adafruit's SSD1306 and\n"
+        "GFX libraries, just as on a real board. DS1's module has the pull-ups that I2C needs.\n"
+        "\n"
+        "Press Start, and DS1's module appears beside its symbol, with every pixel of its screen.\n"
+        "Turn RV1 with - and +, or double-click its value and type one: the number, the bar and the\n"
+        "graph follow.\n"
+        "\n"
+        "Set DS1's KiSim.Color to blue or yellow for a display of that colour.",
+        [
+            P(
+                "MCU_Module:Arduino_UNO_R3",
+                "U1",
+                (30, 28),
+                {"+5V": "5V", "A0": "WIPER", "13": "SDA", "14": "SCL", "6": GROUND},
+                fields={"KiSim.Firmware": "gauge/gauge.ino.hex"},
+            ),
+            P(
+                "Device:R_Potentiometer",
+                "RV1",
+                (42, 21),
+                {"1": "5V", "2": "WIPER", "3": GROUND},
+                "10k",
+            ),
+            P(
+                "KiSim:OLED_128x64_I2C",
+                "DS1",
+                (62, 26),
+                {"GND": GROUND, "VCC": "5V", "SCL": "SCL", "SDA": "SDA"},
+                "OLED 0.96in",
+            ),
+        ],
+        wires=[
+            ["U1.+5V", (32, 15), (52, 15), (52, 26), "DS1.VCC"],
+            [(42, 15), "RV1.1"],
+            ["RV1.2", (46, 21), (46, 28), "U1.A0"],
+            ["U1.13", (52, 32), (52, 28), "DS1.SDA"],
+            ["U1.14", (54, 33), (54, 27), "DS1.SCL"],
+            ["DS1.GND", (55, 25), (55, 20), (69, 20), (69, 30)],
+        ],
+        grounds=["U1.6", "RV1.3", (69, 30)],
+        labels=[("5V", (36, 15)), ("WIPER", (38, 28)), ("SDA", (38, 32)), ("SCL", (38, 33))],
+        notes_at=(8, 52),
+        revision="1",
+        date="2026-12-25",
+    ),
 ]
 
 
