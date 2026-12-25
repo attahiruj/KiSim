@@ -284,6 +284,8 @@ Everything about one kind of part lives in one module under `kisim/library`. To 
 
    `quantity()` gives a `Quantity` (`kisim/circuit/quantity.py`): a name, unit, limits and step. The
    buttons, the typing window, its limits and its messages all follow from that.
+   A part with several things to set gives `rows()`, one state for each, and gets a row of buttons for
+   each. Sensors do this by themselves.
 
    A part may have any number of pins: `pins` lists them in the order `spice()` and `results()`
    take them. Only parts that are clicked or that change look need a drawing; the others keep
