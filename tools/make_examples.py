@@ -101,194 +101,211 @@ def _parallel_lcd(reference: str, symbol: str, x: float, enable: str, value: str
     """One of display_stress's LCDs on shared data lines, with what it is wired to: its part, wires,
     grounds and labels. The symbols differ in their pins' names and places."""
     names, rows, light = {
-        "WC1602A": (("E", "R/W", "RS", "D", "VO", "LED(+)", "LED(-)"), (18, 19, 20), (21, 22)),
-        "HY1602E": (("E", "R/~{W}", "RS", "DB", "Vo", "LEDA", "LEDK"), (18, 20, 21), (24, 25)),
-        "NHD-0420H1Z": (("E", "R/W", "RS", "DB", "VO", "A", "K"), (20, 19, 18), (27, 26)),
+        "WC1602A": (("E", "R/W", "RS", "D", "VO", "LED(+)", "LED(-)"), (14, 15, 16), (17, 18)),
+        "HY1602E": (("E", "R/~{W}", "RS", "DB", "Vo", "LEDA", "LEDK"), (14, 16, 17), (20, 21)),
+        "NHD-0420H1Z": (("E", "R/W", "RS", "DB", "VO", "A", "K"), (16, 15, 14), (23, 22)),
     }[symbol]
     e, rw, rs, data, vo, anode, cathode = names
     bus = {f"{data}{i}": f"DB{i}" for i in range(4, 8)}
     nets = {"VSS": GROUND, "VDD": "5V", rw: GROUND, rs: "RS", e: enable, **bus}
     nets |= {vo: "VO", anode: "5V", cathode: GROUND}
-    part = P(f"Display_Character:{symbol}", reference, (x, 24), nets, value)
+    part = P(f"Display_Character:{symbol}", reference, (x, 20), nets, value)
     pin = reference + "."
     far = x + (11 if symbol == "HY1602E" else 7)  # beyond the text beside it
     wires = [
-        [pin + "VDD", (x, 13), (far, 13), (far, light[0]), pin + anode],
+        [pin + "VDD", (x, 9), (far, 9), (far, light[0]), pin + anode],
         [pin + cathode, (x + 5.5, light[1])],
-        [pin + rw, (x - 11, rows[1]), (x - 11, 33)],
+        [pin + rw, (x - 11, rows[1]), (x - 11, 29)],
         [(x - 9, rows[0]), pin + e],
         [(x - 9, rows[2]), pin + rs],
-        *([(x - 9, 27 + i), f"{pin}{data}{4 + i}"] for i in range(4)),
+        *([(x - 9, 23 + i), f"{pin}{data}{4 + i}"] for i in range(4)),
     ]
-    labels = [("5V", (x + 2, 13)), (enable, (x - 8, rows[0])), ("RS", (x - 8, rows[2]))]
-    labels += [(f"DB{4 + i}", (x - 8, 27 + i)) for i in range(4)]
+    labels = [("5V", (x + 2, 9)), (enable, (x - 8, rows[0])), ("RS", (x - 8, rows[2]))]
+    labels += [(f"DB{4 + i}", (x - 8, 23 + i)) for i in range(4)]
     if symbol == "NHD-0420H1Z":  # its contrast pin is on top
-        wires.append([pin + vo, (x + 1, 15), (x + 5, 15)])
-        labels.append(("VO", (x + 2, 15)))
+        wires.append([pin + vo, (x + 1, 11), (x + 5, 11)])
+        labels.append(("VO", (x + 2, 11)))
     else:
-        wires.append([pin + vo, (x + 6, 18)])
-        labels.append(("VO", (x + 4, 18)))
-    return part, wires, [pin + "VSS", (x + 5.5, light[1]), (x - 11, 33)], labels
+        wires.append([pin + vo, (x + 6, 14)])
+        labels.append(("VO", (x + 4, 14)))
+    return part, wires, [pin + "VSS", (x + 5.5, light[1]), (x - 11, 29)], labels
 
 
 def _display_stress() -> Example:
-    lcds = [
-        _parallel_lcd("DS1", "WC1602A", 46, "E1", "LCD 16x2"),
-        _parallel_lcd("DS2", "HY1602E", 87, "E2", "LCD 16x2 blue"),
-        _parallel_lcd("DS3", "NHD-0420H1Z", 128, "E3", "LCD 20x4"),
-    ]
-    uno = {"D2": "DB7", "D3": "DB6", "D4": "DB5", "D5": "DB4", "D9": "E3", "D10": "E2", "D11": "E1"}
-    parts = [
-        P(
-            "MCU_Module:Arduino_UNO_R3",
-            "U1",
-            (16, 24),
-            {"+5V": "5V", "3V3": "3V3", "D12": "RS", "6": GROUND, **uno},
-            fields={"KiSim.Firmware": "parallel/parallel.ino.hex"},
-        ),
-        P(
-            "Device:R_Potentiometer",
-            "RV1",
-            (27, 18),
-            {"1": "5V", "2": "VO", "3": GROUND},
-            "10k",
-            fields={"KiSim.Position": "0.1"},
-        ),
-        *(part for part, *_ in lcds),
-    ]
-    wires = [
-        ["U1.+5V", (18, 13), (27, 13), "RV1.1"],
-        ["U1.3V3", (17, 11), (11, 11)],
-        ["RV1.2", (32, 18)],
-        *([(5, 20 + i), f"U1.D{2 + i}"] for i in range(4)),
-        *([(5, 27 + i), f"U1.D{9 + i}"] for i in range(4)),
-    ]
-    grounds: list[Point] = ["U1.6", "RV1.3"]
-    labels = [("5V", (20, 13)), ("3V3", (12, 11)), ("VO", (30, 18)), ("RS", (6, 30))]
-    labels += [(f"DB{7 - i}", (6, 20 + i)) for i in range(4)]
-    labels += [(f"E{3 - i}", (6, 27 + i)) for i in range(3)]
-    for _, more_wires, more_grounds, more_labels in lcds:
-        wires, grounds, labels = wires + more_wires, grounds + more_grounds, labels + more_labels
+    """The LCDs are in a row, the OLEDs in one below it, and the processors at the bottom, so that a
+    picture of the upper part has all displays on it."""
+    parts, wires, grounds, labels = [], [], [], []
 
-    # Two Unos with the same program, each with an LCD and an OLED on its bus
-    for n, x, lcd, oled in (
-        (2, 16, ("DS4", "LCD_16x2_I2C", "LCD 16x2 I2C"), ("DS5", "OLED 0.96in")),
-        (3, 88, ("DS6", "LCD_20x4_I2C", "LCD 20x4 I2C"), ("DS7", "OLED 0.91in")),
+    def add(more_parts=(), more_wires=(), more_grounds=(), more_labels=()):
+        parts.extend(more_parts)
+        wires.extend(more_wires)
+        grounds.extend(more_grounds)
+        labels.extend(more_labels)
+
+    for lcd in (
+        ("DS1", "WC1602A", 18, "E1", "LCD 16x2"),
+        ("DS2", "HY1602E", 54, "E2", "LCD 16x2 blue"),
+        ("DS3", "NHD-0420H1Z", 90, "E3", "LCD 20x4"),
     ):
-        sda, scl, board = f"SDA{n - 1}", f"SCL{n - 1}", f"U{n}"
-        nets = {"+5V": "5V", "13": sda, "14": scl, "6": GROUND}
-        if n == 3:
-            nets["D2"] = GROUND
-            wires.append(["U3.D2", (81, 54), (81, 57)])
-            grounds.append((81, 57))
-        parts.append(
-            P(
-                "MCU_Module:Arduino_UNO_R3",
-                board,
-                (x, 58),
-                nets,
-                fields={"KiSim.Firmware": "i2c/i2c.ino.hex"},
-            )
+        part, *rest = _parallel_lcd(*lcd)
+        add([part], *rest)
+
+    # The displays on I2C, by the number of their bus
+    def i2c(n):
+        return {"GND": GROUND, "VCC": "5V", "SDA": f"SDA{n}", "SCL": f"SCL{n}"}
+
+    for reference, symbol, value, n, x, y, order in (
+        ("DS4", "LCD_16x2_I2C", "LCD 16x2 I2C", 1, 122, 15, ("VCC", "SDA", "SCL")),
+        ("DS6", "LCD_20x4_I2C", "LCD 20x4 I2C", 2, 122, 37, ("VCC", "SDA", "SCL")),
+        ("DS5", "OLED_128x64_I2C", "OLED 0.96in", 1, 20, 66, ("VCC", "SCL", "SDA")),
+    ):
+        nets, left = i2c(n), x - 11
+        add(
+            [P(f"KiSim:{symbol}", reference, (x, y), nets, value)],
+            [
+                [f"{reference}.GND", (left - 2, y - 1), (left - 2, y + 4)],
+                *([(left, y + i), f"{reference}.{pin}"] for i, pin in enumerate(order)),
+            ],
+            [(left - 2, y + 4)],
+            [(nets[pin], (left + 1, y + i)) for i, pin in enumerate(order)],
         )
-        bus = {"GND": GROUND, "VCC": "5V", "SDA": sda, "SCL": scl}
-        left = x + 19  # where the stubs of the displays start
-        parts.append(P(f"KiSim:{lcd[1]}", lcd[0], (x + 30, 50), bus, lcd[2]))
-        wires += [
-            [f"{board}.+5V", (x + 2, 46), (x + 7, 46)],
-            [f"{board}.13", (x + 11, 62)],
-            [f"{board}.14", (x + 11, 63)],
-            [f"{lcd[0]}.GND", (left - 2, 49), (left - 2, 54)],
-            *([(left, y), f"{lcd[0]}.{p}"] for y, p in ((50, "VCC"), (51, "SDA"), (52, "SCL"))),
-        ]
-        grounds += [f"{board}.6", (left - 2, 54)]
-        labels += [("5V", (x + 4, 46)), (sda, (x + 7, 62)), (scl, (x + 7, 63))]
-        labels += [("5V", (left + 1, 50)), (sda, (left + 1, 51)), (scl, (left + 1, 52))]
-        if n == 2:
-            parts.append(P("KiSim:OLED_128x64_I2C", oled[0], (x + 30, 66), bus, oled[1]))
-            wires += [
-                [f"{oled[0]}.GND", (left - 2, 65), (left - 2, 70)],
-                *(
-                    [(left, y), f"{oled[0]}.{p}"]
-                    for y, p in ((66, "VCC"), (67, "SCL"), (68, "SDA"))
-                ),
-            ]
-            grounds.append((left - 2, 70))
-            labels += [("5V", (left + 1, 66)), (scl, (left + 1, 67)), (sda, (left + 1, 68))]
-        else:
-            symbol = "Display_Graphic:ER_OLEDM0.91_1x-I2C"
-            parts.append(P(symbol, oled[0], (x + 29, 66), bus, oled[1]))
-            wires += [
-                [f"{oled[0]}.VCC", (x + 29, 60), (x + 34, 60)],
-                [(left, 65), f"{oled[0]}.SCL"],
-                [(left, 67), f"{oled[0]}.SDA"],
-            ]
-            grounds.append(f"{oled[0]}.GND")
-            labels += [("5V", (x + 31, 60)), (scl, (left + 1, 65)), (sda, (left + 1, 67))]
+    x, y = 128, 74  # its picture goes above it, level with the other two
+    add(
+        [P("Display_Graphic:ER_OLEDM0.91_1x-I2C", "DS7", (x, y), i2c(2), "OLED 0.91in")],
+        [
+            ["DS7.VCC", (x, y - 6), (x + 5, y - 6)],
+            [(x - 10, y - 1), "DS7.SCL"],
+            [(x - 10, y + 1), "DS7.SDA"],
+        ],
+        ["DS7.GND"],
+        [("5V", (x + 2, y - 6)), ("SCL2", (x - 9, y - 1)), ("SDA2", (x - 9, y + 1))],
+    )
 
     # The bare panel, at 3.3 V as its processor
+    x, y = 72, 66
+    low = {"BS0": -8, "BS1": -7, "BS2": -6, "R/~{W}": -1, "E/~{RD}": 0}
+    bus = {"~{CS}": ("CS", -4), "~{RES}": ("RES", -3), "D/~{C}": ("DC", -2)}
+    bus |= {"D0": ("SCK", 2), "D1": ("MOSI", 3)}
+    nets = {**dict.fromkeys((*low, "1", "VSS", "VLSS"), GROUND), "VBAT": "3V3", "VDD": "3V3"}
+    nets |= {pin: net for pin, (net, _) in bus.items()}
+    add(
+        [P("Display_Graphic:OLED-128O064D", "DS8", (x, y), nets, "OLED panel")],
+        [
+            ["DS8.BS0", (x - 14, y - 8), (x - 14, y + 7)],
+            *([f"DS8.{pin}", (x - 14, y + row)] for pin, row in low.items() if pin != "BS0"),
+            *([(x - 12, y + row), f"DS8.{pin}"] for pin, (_, row) in bus.items()),
+            ["DS8.VBAT", (x - 1, y - 17), (x + 6, y - 17)],
+            ["DS8.VDD", (x, y - 17)],
+            ["DS8.1", "DS8.VLSS"],
+        ],
+        [(x - 14, y + 7), "DS8.VSS"],
+        [("3V3", (x + 2, y - 17)), *((net, (x - 11, y + row)) for net, row in bus.values())],
+    )
+
+    # U1, for the LCDs on shared lines, and their contrast
+    x, y = 17, 96
+    lines = {"D2": "DB7", "D3": "DB6", "D4": "DB5", "D5": "DB4"}
+    lines |= {"D9": "E3", "D10": "E2", "D11": "E1", "D12": "RS"}
+    add(
+        [
+            P(
+                "MCU_Module:Arduino_UNO_R3",
+                "U1",
+                (x, y),
+                {"+5V": "5V", "3V3": "3V3", "6": GROUND, **lines},
+                fields={"KiSim.Firmware": "parallel/parallel.ino.hex"},
+            ),
+            P(
+                "Device:R_Potentiometer",
+                "RV1",
+                (x + 11, y - 6),
+                {"1": "5V", "2": "VO", "3": GROUND},
+                "10k",
+                fields={"KiSim.Position": "0.1"},
+            ),
+        ],
+        [
+            ["U1.+5V", (x + 2, y - 11), (x + 11, y - 11), "RV1.1"],
+            ["U1.3V3", (x + 1, y - 13), (x - 5, y - 13)],
+            ["RV1.2", (x + 16, y - 6)],
+            *([(x - 11, y - 6 + int(pin[1:])), f"U1.{pin}"] for pin in lines),
+        ],
+        ["U1.6", "RV1.3"],
+        [
+            *(("5V", (x + 4, y - 11)), ("3V3", (x - 4, y - 13)), ("VO", (x + 14, y - 6))),
+            *((net, (x - 10, y - 6 + int(pin[1:]))) for pin, net in lines.items()),
+        ],
+    )
+
+    # U2 and U3, with the same program
+    for n, x in ((1, 48), (2, 76)):
+        board, small = f"U{n + 1}", n == 2
+        nets = {"+5V": "5V", "13": f"SDA{n}", "14": f"SCL{n}", "6": GROUND}
+        add(
+            [
+                P(
+                    "MCU_Module:Arduino_UNO_R3",
+                    board,
+                    (x, y),
+                    {**nets, "D2": GROUND} if small else nets,
+                    fields={"KiSim.Firmware": "i2c/i2c.ino.hex"},
+                )
+            ],
+            [
+                [f"{board}.+5V", (x + 2, y - 12), (x + 7, y - 12)],
+                [f"{board}.13", (x + 11, y + 4)],
+                [f"{board}.14", (x + 11, y + 5)],
+                *([[f"{board}.D2", (x - 7, y - 4), (x - 7, y - 1)]] if small else []),
+            ],
+            [f"{board}.6", *([(x - 7, y - 1)] if small else [])],
+            [("5V", (x + 4, y - 12)), (f"SDA{n}", (x + 7, y + 4)), (f"SCL{n}", (x + 7, y + 5))],
+        )
+
+    x, y = 101, 95
     spi = {"PB0": "RES", "PB1": "DC", "PB2": "CS", "PB3": "MOSI", "PB5": "SCK"}
-    parts += [
-        P(
-            "MCU_Microchip_ATmega:ATmega328P-P",
-            "U4",
-            (16, 90),
-            {"VCC": "3V3", "AVCC": "3V3", "8": GROUND, **spi},
-            fields={"KiSim.Firmware": "spi/spi.ino.hex", "KiSim.Clock": "8MHz"},
-        ),
-        P(
-            "Display_Graphic:OLED-128O064D",
-            "DS8",
-            (50, 90),
-            {
-                **{pin: GROUND for pin in ("BS0", "BS1", "BS2", "R/~{W}", "E/~{RD}", "1", "VSS")},
-                **{"VBAT": "3V3", "VDD": "3V3", "~{CS}": "CS", "~{RES}": "RES", "D/~{C}": "DC"},
-                **{"D0": "SCK", "D1": "MOSI", "VLSS": GROUND},
-            },
-            "OLED panel",
-        ),
-    ]
-    wires += [
-        ["U4.VCC", (16, 73), (22, 73)],
-        ["U4.AVCC", (17, 73)],
-        *([f"U4.PB{i}", (29, 78 + i)] for i in (0, 1, 2, 3, 5)),
-        ["DS8.BS0", (36, 82), (36, 97)],
-        *([f"DS8.{pin}", (36, y)] for pin, y in (("BS1", 83), ("BS2", 84), ("R/~{W}", 89))),
-        ["DS8.E/~{RD}", (36, 90)],
-        *(
-            [(38, y), f"DS8.{pin}"]
-            for pin, y in (("~{CS}", 86), ("~{RES}", 87), ("D/~{C}", 88), ("D0", 92), ("D1", 93))
-        ),
-        ["DS8.VBAT", (49, 73), (56, 73)],
-        ["DS8.VDD", (50, 73)],
-        ["DS8.1", "DS8.VLSS"],
-    ]
-    grounds += ["U4.8", (36, 97), "DS8.VSS"]
-    labels += [("3V3", (18, 73)), ("3V3", (52, 73))]
-    labels += [(net, (24, 78 + int(pin[2]))) for pin, net in spi.items()]
-    labels += [("CS", (39, 86)), ("RES", (39, 87)), ("DC", (39, 88))]
-    labels += [("SCK", (39, 92)), ("MOSI", (39, 93))]
+    add(
+        [
+            P(
+                "MCU_Microchip_ATmega:ATmega328P-P",
+                "U4",
+                (x, y),
+                {"VCC": "3V3", "AVCC": "3V3", "8": GROUND, **spi},
+                fields={"KiSim.Firmware": "spi/spi.ino.hex", "KiSim.Clock": "8MHz"},
+            )
+        ],
+        [
+            ["U4.VCC", (x, y - 17), (x + 6, y - 17)],
+            ["U4.AVCC", (x + 1, y - 17)],
+            *([f"U4.{pin}", (x + 12, y - 12 + int(pin[2]))] for pin in spi),
+        ],
+        ["U4.8"],
+        [
+            ("3V3", (x + 2, y - 17)),
+            *((net, (x + 8, y - 12 + int(pin[2]))) for pin, net in spi.items()),
+        ],
+    )
     return Example(
         "display_stress",
         "Every display at once: a stress test",
         "KiSim example: a stress test with every display KiSim has, at once\n"
         "\n"
-        "Each processor goes through tests of 3 seconds: every character, all dots on and off,\n"
-        "checkerboards, noise, text, lines, a cube, and the scrolling the displays do by themselves.\n"
+        "Each processor goes through tests of 3 seconds: every character, all dots on\n"
+        "and off, checkerboards, noise, text, lines, a cube, and scrolling.\n"
         "\n"
-        "U1 writes to three LCDs that share their data lines, each with its own E.\n"
-        "U2 and U3 run the same program, for an LCD and an OLED on one I2C bus. Pin 2 on ground\n"
-        "tells U3 that it has the 20x4 and the small OLED. They have a bus each, as the displays of both\n"
-        "have the same addresses.\n"
-        "U4 draws on the bare OLED panel over SPI, at 3.3 V.\n"
+        "U1 writes to DS1, DS2 and DS3, which share their data lines.\n"
+        "U2 (DS4, DS5) and U3 (DS6, DS7) run the same program, each on its own I2C\n"
+        "bus. Pin 2 on ground tells U3 that it has the 20x4 and the small OLED.\n"
+        "U4 draws on the bare panel DS8 over SPI, at 3.3 V.\n"
         "\n"
-        "Press Start. RV1 is the contrast of the three LCDs on U1. Click a processor for its serial\n"
-        "monitor: it tells how often each test drew. This is more than KiSim can run in real time.",
+        "Press Start. RV1 is the contrast of DS1 to DS3. Click a processor for its serial\n"
+        "monitor: it tells how often each test drew. This is more than KiSim can run in\n"
+        "real time.",
         parts,
         wires,
         grounds,
         labels,
-        notes_at=(84, 90),
-        revision="1",
+        notes_at=(118, 89),
+        revision="2",
         date="2026-12-25",
         paper="A3",
     )
