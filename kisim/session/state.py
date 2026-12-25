@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 
 VERSION = 1
@@ -59,10 +60,33 @@ def is_active(path: Path) -> bool:
     if not data or not data.get("running"):
         return False
     try:
-        os.kill(int(data.get("pid", 0)), 0)
-    except (OSError, ValueError, OverflowError):
+        return _is_alive(int(data.get("pid", 0)))
+    except (OSError, ValueError, TypeError, OverflowError):
         return False
-    return int(data.get("pid", 0)) > 0
+
+
+def _is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform != "win32":
+        os.kill(pid, 0)  # raises OSError if there is none
+        return True
+    # There, os.kill() with 0 sends Ctrl+C rather than looks
+    import ctypes
+
+    query_limited_information, still_active = 0x1000, 259
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    process = kernel32.OpenProcess(query_limited_information, False, pid)
+    if not process:
+        return False
+    process, code = ctypes.c_void_p(process), ctypes.c_ulong()
+    try:
+        return bool(kernel32.GetExitCodeProcess(process, ctypes.byref(code))) and (
+            code.value == still_active
+        )
+    finally:
+        kernel32.CloseHandle(process)
 
 
 def request_stop(path: Path) -> bool:

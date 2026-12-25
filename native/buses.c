@@ -486,7 +486,11 @@ void buses_edge(kisim_avr *k, int port, uint8_t mask, int high, uint64_t cycle) 
 
 static void uart_control(avr_t *avr, avr_io_addr_t address, uint8_t value, void *param) {
     uart_line *u = param;
+    int was_on = avr_regbit_get(avr, u->p->txen);
     u->control(avr, address, value, u->control_param);
+    /* simavr tells of the empty data register only when that interrupt is enabled last */
+    if (!was_on && avr_regbit_get(avr, u->p->txen) && avr_regbit_get(avr, u->p->udrc.enable))
+        avr_raise_interrupt(avr, &u->p->udrc);
     if (!avr_regbit_get(avr, u->p->txen)) {
         avr_cycle_timer_cancel(avr, uart_send_step, u);
         u->sending = 0;

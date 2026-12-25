@@ -325,3 +325,22 @@ def test_a_program_that_erases_flash_past_the_end_stays_within_it():
         pass
     assert chip.peek(0x100, 4) == b"\xff" * 4 and chip.peek(0, len(code)) == code
     chip.close()
+
+
+@pytest.mark.parametrize("bits", [(0x20, 0x08), (0x08, 0x20), (0x28,)])
+def test_an_empty_serial_port_interrupts_in_whatever_order_it_is_set_up(bits):
+    bench = uno()
+    code = []
+    for bit in bits:  # lds r24,UCSR0B; ori r24,bit; sts UCSR0B,r24
+        code += [0x9180, 0xC1, 0x6080 | (bit & 0xF0) << 4 | bit & 15, 0x9380, 0xC1]
+    vector = words(0x940C, 0x90)  # jmp 0x120
+    handler = words(0xE595, 0x9390, 0xC6, 0x9518)  # ldi r25,0x55; sts UDR0,r25; reti
+    bench.program.image = Image((
+        (0, words(0x940C, 0x80)),  # jmp 0x100
+        (0x4C, vector),
+        (0x100, words(*code, 0x9478, 0xCFFF)),  # sei; rjmp .
+        (0x120, handler),
+    ))  # fmt: skip
+    bench.program.loads += 1
+    bench.run(5e-3)
+    assert bench.program.received().startswith(b"UUU")

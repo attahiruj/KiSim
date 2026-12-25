@@ -1,7 +1,7 @@
 """Starting a run and probing, through a headless KiCad 11."""
 
 import pytest
-from kipy.errors import ApiError
+from kipy.errors import ApiError, ConnectionError
 from kipy.proto.common import ApiStatusCode
 from support.kicad import FIXTURE, needs_kicad, open_kicad
 
@@ -716,3 +716,24 @@ def test_a_run_does_not_take_over_the_pause_of_one_that_was_killed(kicad):
     app._write_state(running=True)
     assert not app._paused
     app._write_state(running=False)
+
+
+def test_the_drawings_come_back_after_kicad_was_silent_at_the_wrong_moment(kicad, monkeypatch):
+    app = App(kicad.get_schematic())
+    _select(monkeypatch, lambda _s: None)
+    app._saved_at = 0
+    app._view.start(app._parts)
+    kicad.get_schematic().save()
+
+    def silent(_values):
+        raise ConnectionError("no answer")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("kisim.session.app.GIVE_UP_AFTER", 0)
+        patch.setattr(app._view, "start", silent)
+        with pytest.raises(ConnectionError):
+            app._tick()
+    assert app._view._commit is None
+    app._tick()
+    assert app._view._commit is not None
+    app._view.stop()

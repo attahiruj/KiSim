@@ -120,6 +120,7 @@ class App:
         self._state_written = False
         self._saved_at = 0
         self._stopping = False
+        self._undrawn = False  # the view was stopped to clean the file, and is to start again
         self._restarting = False  # the panel's Restart was clicked
         self._ready = False  # started paused, and not yet played
         self._mouse = Mouse()
@@ -213,6 +214,10 @@ class App:
         paused = self._paused
         if self._circuit.timed:
             self._follow_pause(paused)
+        if self._undrawn:
+            self._view.stop()  # what is left of it to do, if any
+            self._view.start(self._parts)
+            self._undrawn = False
         if self._unsolved and not paused:
             self._solve()
         if self._taps is not None:
@@ -710,12 +715,14 @@ class App:
         """
         if self._schematic.is_document_modified():
             return
-        # All of it or nothing: to leave off halfway would let the next tick draw on the sheet itself
+        # All of it, however busy KiCad is. Should it not answer at all, _tick() starts the view
+        self._undrawn = True
         self._patiently(self._view.stop)
         self._patiently(self._keep_programs)
         self._patiently(self._schematic.save)
         self._saved_at = _modified_time(self._file)
         self._patiently(lambda: self._view.start(self._parts))
+        self._undrawn = False
 
     def _write_state(self, running: bool) -> None:
         if running and self._state_written and state.should_stop(self.state_path, self._session):
