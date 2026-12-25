@@ -82,7 +82,8 @@ kisim/
     instruments/
   logic/               behaviour models: events in simulated time, pins and digital nets
     model.py           what a chip's behaviour is written with
-    bench.py           tries a model by itself
+    bench.py           tries a model by itself, with controllers for I2C, SPI and 1-Wire
+    protocols/         I2C, SPI, 1-Wire and register maps, for a model to plug in
   engine/              solvers: DC steady states, and real-time transients (ngspice)
     cosim.py           runs chips' models beside ngspice, on one clock
   mcu/                 microcontrollers: program files, and the processors that run them
@@ -113,7 +114,8 @@ Write only what is new about the part:
 | Numbers, such as a scale, range or threshold | A row in the family's `variants` | `TMP36` beside `LM35` in `sensors/temperature.py` |
 | One step of behaviour | A subclass that overrides that method | `Pmos` beside `Nmos` in `semiconductors/mosfet.py` |
 | What it senses, answering as others do | A subclass of `AnalogOutput` or `Resistive` | `sensors/thermistor.py` |
-| What it does over time, such as a protocol | A subclass of `Chip` with a `Model` | `sensors/humidity.py` |
+| What it senses or does, on I2C, SPI or 1-Wire | A `Chip` with a `Model` that plugs the bus in | [A chip on a bus](#a-chip-on-a-bus) |
+| What it does over time, with a protocol of its own | A subclass of `Chip` with a `Model` | `sensors/humidity.py` |
 | It is a microcontroller | A row in `mcus/avr.py`, or a `Cpu` | [A microcontroller](#a-microcontroller) |
 | Everything | A subclass of `Kind` | `inputs/potentiometer.py` |
 
@@ -197,6 +199,23 @@ Try a model with `Bench` (`logic/bench.py`), which needs neither KiCad nor ngspi
 chip, drives its pins and lists every edge with its time. `tests/library/sensors/test_humidity.py`
 checks the DHT sensors against their datasheet that way.
 
+#### A chip on a bus
+
+Buses are plugged into a model, not inherited, so one chip can have two. `logic/protocols/` has them:
+
+| Bus | Plug in | Your device answers |
+|---|---|---|
+| I2C | `I2cTarget(self, sda, scl, address, device)` | `begin`, `receive`, `send`, `end` |
+| SPI | `SpiTarget(select, clock, data_in, data_out, device)` | `select`, `exchange`, `deselect` |
+| 1-Wire | `OneWireTarget(self, line, rom, device)` | `command`, `write`, `alarmed` |
+
+Most chips are a set of registers. Subclass `Registers`, with `read` and `write` of one register, and
+pass it as the device of either I2C or SPI. `sensors/barometer.py` does both with one map,
+`sensors/thermometer.py` is the I2C one to copy, and `sensors/onewire_thermometer.py` the 1-Wire one.
+
+`logic/bench.py` has the other end of each bus: `I2cMaster`, `SpiMaster` and `OneWireMaster`.
+`tests/library/sensors/test_bus_sensors.py` checks these sensors' readings against datasheets with them.
+
 How it runs (`engine/cosim.py`): chips act at exact times, on the circuit and on each other, as
 ngspice's time steps are cut to end where a pin changes. A chip sees the circuit's own voltages
 change up to one step late, 100 µs at most unless the step is set otherwise. Nets with only chips
@@ -220,19 +239,23 @@ The first time it fetches simavr, the AVR simulator, at a fixed commit, and appl
 and without (`KISIM_NATIVE=none`), as each way has its own code in `engine/ngspice.py`. When you
 change what Python calls, raise `VERSION` in `native/kisim.c` and `kisim/native.py`.
 
+`native/avr.c` runs the processor. `native/buses.c` puts its I2C, SPI and serial ports on its pins bit
+by bit, as simavr itself passes only whole bytes.
+
 ### A microcontroller
 
 `Mcu` (`library/mcus/mcu.py`) is a `Chip` that runs a program. It has the pins, supplies, program,
 serial port and window, whatever the make.
 
 - **Another chip or board of a make KiSim has** is a row in `library/mcus/avr.py`: its symbols, its
-  pins (each with the datasheet's name first, then the symbol's), its memory and its clock. An AVR
+  pins (each with the datasheet's name first, then the symbol's), its memory, its clock, and which pins
+  have the jobs of I2C, SPI and serial. An AVR
   core other than those in `native/simavr/sim_core_decl.h` also goes there and in `native/build.py`.
 - **Another make** is a `Cpu` (`mcu/cpu.py`) on a simulator of its own, as `mcu/avr.py` is on simavr,
   and a subclass of `Mcu` with `cpu()` and `check()`.
 
-`tests/support/firmware/` has a sketch that exercises what a processor must get right, and a script
-that compiles it.
+`tests/support/firmware/` has sketches that exercise what a processor must get right, and a script
+that compiles them for each chip.
 
 ### A new kind
 
@@ -297,6 +320,7 @@ notes promise:
 - `dc_parts`: each switch, button, potentiometer and the fuse does what the notes say.
 - `sensors`: darkness lights the LED, the LM35 and the thermistor follow their temperature, and
   the DHT11 sends the reading it was set to.
+- `arduino_weather`: the Uno tells what the BME280 was set to, and lights the LED at frost.
 
 The tests find parts by what they are and what they connect to, such as the red LED or the
 button that feeds the buzzer, rather than by reference, so re-annotating a sheet does not break

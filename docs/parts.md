@@ -62,7 +62,7 @@ across the screen.
 | DC current source (`IDC`) | 1 of the unit shown (1 mA for 5 mA), or `KiSim.Step` | The same (0 to 5 mA for 1 mA) |
 | Potentiometer | 1 % of the track, towards pin 3 (−) or pin 1 (+) | 0 to 100 % |
 | Temperature sensor, thermistor | 1 °C | The part's own range |
-| DHT11, DHT22 | 1 °C or 1 %. Click the sensor to choose which | The part's own range |
+| DHT11, DHT22, BME280, BMP280 | 1 °C, 1 % or 1 hPa. Click the sensor to choose which | The part's own range |
 | Photoresistor | 1 lux | The part's own range |
 
 - **Click − or +** to step the setting by 1. Rapid taps each count. A button turns grey at its limit.
@@ -154,7 +154,10 @@ you can undo with Ctrl+Z:
 | `Device:Thermistor_NTC`, `_US` | NTC thermistor, using the Value as its resistance at 25 °C (`10k`), B 3950 |
 | `Device:R_Photo` | Photoresistor, a GL5528 at 100 lux, or a GL5516 if the Value says so |
 | `Sensor:DHT11`, `Sensor:AM2302` (a DHT22) | Temperature and humidity sensor with its one-wire reply, for a chip to read. Needs a pull-up resistor |
-| `MCU_Module:Arduino_UNO_R3`, `_R2`, `Arduino_Nano_v3.x`, `v2.x`, `MCU_Microchip_ATmega:ATmega328P` variants | [Microcontroller](microcontrollers.md), running your program |
+| `Sensor:BME280`, `Sensor_Pressure:BMP280` | Temperature and pressure sensor, the BME280 with humidity, on I2C (`CSB` high or unwired; address 0x76, or 0x77 with `SDO` high) or SPI |
+| `Sensor_Temperature:TMP102xxDRL`, `TMP112xxDRL`, `LM75B`, `LM75C` | Temperature sensor on I2C, address 0x48 and up by its address pins, with its alert output |
+| `Sensor_Temperature:DS18B20`, `DS18B20U`, `DS18B20Z`, `DS1822`, `DS1822Z`, `MAX31820` | 1-Wire temperature sensor. Several can share a wire: each has a number of its own |
+| `MCU_Module:Arduino_UNO_R3`, `_R2`, `Arduino_Nano_v3.x`, `v2.x`, `MCU_Microchip_ATmega:ATmega328P` and `ATmega2560` variants, `MCU_Microchip_ATtiny:ATtiny85` variants | [Microcontroller](microcontrollers.md), running your program |
 | `Device:Crystal`, `Crystal_Small` | Nothing: a microcontroller's clock is a setting |
 | `Switch:SW_Push` | Push button, which comes back up by itself |
 | `Switch:SW_SPST`, `SW_DIP_x01` | Switch, starting open |
@@ -188,7 +191,10 @@ tune a part, stop, edit its fields in its Properties, and start again. For other
 | NTC thermistor | `KiSim.Role=thermistor`, `KiSim.Beta=3950`, optionally `KiSim.Temperature=25`. The Value is the resistance at 25 °C. |
 | Photoresistor | `KiSim.Role=photoresistor`, `KiSim.Part=GL5528` or `GL5516`, optionally `KiSim.Light=100` (lux) |
 | DHT sensor | `KiSim.Role=dht`, `KiSim.Part=DHT11` or `DHT22`, optionally `KiSim.Temperature=25`, `KiSim.Humidity=50`. Pins `VDD`, `DATA`, `GND`. |
-| Microcontroller | `KiSim.Role=avr`, `KiSim.Part=ATmega328P`, `Arduino Uno` or `Arduino Nano`, `KiSim.Firmware` with the program's file, optionally `KiSim.Clock=16MHz` |
+| BME280, BMP280 | `KiSim.Role=barometer`, `KiSim.Part=BME280` or `BMP280`, optionally `KiSim.Temperature=25`, `KiSim.Pressure=1013` (hPa), `KiSim.Humidity=50`. Pins `VDD`, `VDDIO`, `GND`, `SDI`, `SCK`, `SDO`, `CSB`. |
+| I2C thermometer | `KiSim.Role=thermometer`, `KiSim.Part=TMP102`, `TMP112`, `LM75B` or `LM75C`, optionally `KiSim.Temperature=25` |
+| 1-Wire thermometer | `KiSim.Role=onewire`, `KiSim.Part=DS18B20`, `DS1822` or `MAX31820`, optionally `KiSim.Temperature=25`. Pins `VDD`, `DQ`, `GND`. |
+| Microcontroller | `KiSim.Role=avr`, `KiSim.Part=ATmega328P`, `ATmega2560`, `ATtiny85`, `Arduino Uno` or `Arduino Nano`, `KiSim.Firmware` with the program's file, optionally `KiSim.Clock=16MHz` |
 | Push button | `KiSim.Role=button`, optionally `KiSim.Mode=latch` to stay down until clicked again |
 | Switch | `KiSim.Role=switch` |
 | Changeover switch | `KiSim.Role=changeover`. Pins `A`, `B` (common), `C`. |

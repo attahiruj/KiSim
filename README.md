@@ -50,7 +50,8 @@ what to fix.
   potentiometers get − and + buttons during a run; double-click the value between them to type
   one.
 - **Set what sensors sense**: − and + change the temperature or light of LM35, TMP36 and MCP9700
-  sensors, thermistors and photoresistors.
+  sensors, thermistors and photoresistors, and of digital sensors that a microcontroller reads: DHT11,
+  DHT22, BME280, BMP280, TMP102, LM75 and DS18B20.
 - **Run your own program** on an Arduino Uno or Nano, or an ATmega328P: click it during a run, load
   the `.hex` file the Arduino IDE exports, and use its serial monitor. See
   [docs/microcontrollers.md](https://github.com/attahiruj/KiSim/blob/main/docs/microcontrollers.md).
@@ -75,6 +76,7 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 | `scope_bench` | The oscilloscope with four wired inputs: pulse, RC filter, RL kickback and sine |
 | `dc_parts` | Clickable parts at DC: switches, a battery and a current source to adjust, a potentiometer dimming a lamp through a MOSFET, a buzzer, a zener and a fuse to blow |
 | `arduino_nightlight` | An Arduino Uno running a real sketch: it dims an LED by a photoresistor, answers a button and talks on its serial port |
+| `arduino_weather` | An Arduino Uno reading a BME280 over I2C: change the weather, read it on the serial port, and see the bus on the scope |
 | `sensors` | A night light on a photoresistor, an LM35 and a thermistor to warm and cool, and a DHT11 sending its bits to the scope |
 
 ## Limits

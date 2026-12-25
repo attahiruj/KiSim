@@ -545,6 +545,84 @@ EXAMPLES = [
         labels=[("5V", (50, 12)), ("BUTTON", (28, 22)), ("SENSOR", (58, 18)), ("LIGHT", (35, 29))],
         notes_at=(8, 52),
     ),
+    Example(
+        "arduino_weather",
+        "Arduino Uno: a weather station on I2C",
+        "KiSim example: a weather station, an Arduino Uno and a BME280 sensor on its I2C bus\n"
+        "\n"
+        "U1 runs weather/weather.ino, compiled to the .hex file beside it. U2 senses temperature,\n"
+        "pressure and humidity. R1 and R2 are the bus's pull-ups, which I2C needs.\n"
+        "\n"
+        "Press Start, then:\n"
+        "- Click U1 for its window: its serial port tells the weather each second.\n"
+        "- Click U2 to choose what its - and + change. Double-click the value to type one.\n"
+        "- At 3 °C or below, D1 warns of frost.\n"
+        "- SC1 shows the bus at each reading: TP1 is the data, TP2 the clock. To catch one, set\n"
+        "  Edge to Falling and Level to 1 V and press Single. Then zoom in with the wheel.",
+        [
+            P(
+                "MCU_Module:Arduino_UNO_R3",
+                "U1",
+                (40, 26),
+                {"3V3": "3V3", "13": "SDA", "14": "SCL", "D9": "FROST", "6": GROUND},
+                fields={"KiSim.Firmware": "weather/weather.ino.hex"},
+            ),
+            P(
+                "Sensor:BME280",
+                "U2",
+                (62, 30),
+                {
+                    "VDD": "3V3",
+                    "VDDIO": "3V3",
+                    "CSB": "3V3",
+                    "SDO": GROUND,
+                    "1": GROUND,
+                    "7": GROUND,
+                    "SDI": "SDA",
+                    "SCK": "SCL",
+                },
+                "BME280",
+            ),
+            P("Device:R", "R1", (54, 21.5), {"1": "3V3", "2": "SDA"}, "4k7"),
+            P("Device:R", "R2", (50, 21.5), {"1": "3V3", "2": "SCL"}, "4k7"),
+            P("Device:R", "R3", (26, 31.5), {"1": "FROST", "2": "LED"}, "330"),
+            P("Device:LED", "D1", (26, 35.5), {"A": "LED", "K": GROUND}, "LED blue", turn=90),
+            P("Connector:TestPoint", "TP1", (62, 42), {"1": "SDA"}, "SDA"),
+            P("Connector:TestPoint", "TP2", (66, 44), {"1": "SCL"}, "SCL", turn=180),
+            P(
+                "KiSim:Oscilloscope",
+                "SC1",
+                (90, 24),
+                {"A": None, "B": None, "C": None, "D": None},
+                "Oscilloscope",
+            ),
+        ],
+        wires=[
+            ["U1.3V3", (41, 12), (63, 12), "U2.VDD"],
+            [(61, 12), "U2.VDDIO"],
+            [(54, 12), "R1.1"],
+            [(50, 12), "R2.1"],
+            ["U1.13", (54, 30), (54, 42), (72, 42), (72, 31), "U2.SDI"],
+            ["R1.2", (54, 30)],
+            ["U1.14", (50, 31), (50, 44), (76, 44), (76, 29), "U2.SCK"],
+            ["R2.2", (50, 31)],
+            ["U2.CSB", (71, 33)],
+            ["U2.SDO", (70, 27), (70, 24), (73, 24)],
+            ["U1.D9", (26, 29), "R3.1"],
+            ["R3.2", "D1.A"],
+        ],
+        grounds=["U1.6", "U2.1", "U2.7", (73, 24), "D1.K"],
+        labels=[
+            ("3V3", (44, 12)),
+            ("3V3", (69, 33)),
+            ("SDA", (56, 42)),
+            ("SCL", (56, 44)),
+            ("FROST", (28, 29)),
+        ],
+        notes_at=(8, 52),
+        revision="1",
+        date="2026-12-25",
+    ),
 ]
 
 

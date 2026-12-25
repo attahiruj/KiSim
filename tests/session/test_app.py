@@ -493,7 +493,7 @@ def test_a_push_button_comes_up_by_itself(kicad, monkeypatch):
         app._write_state(running=False)
 
 
-@pytest.mark.parametrize("name", ["dc_parts", "sensors", "arduino_nightlight"])
+@pytest.mark.parametrize("name", ["dc_parts", "sensors", "arduino_nightlight", "arduino_weather"])
 def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
     """As the main loop would, and with every button too."""
     import shutil
@@ -504,7 +504,7 @@ def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
     from kisim import native
     from kisim.kicad import symbols
 
-    if name == "arduino_nightlight" and native.library() is None:
+    if name.startswith("arduino") and native.library() is None:
         pytest.skip("KiSim's compiled code is not built")
     source = Path(__file__).parents[2] / "examples" / name
     shutil.copytree(source, tmp_path / name, ignore=shutil.ignore_patterns("~*", "*.lck"))

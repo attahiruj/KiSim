@@ -14,6 +14,7 @@ import pytest
 from kipy.proto.common.types.enums_pb2 import KiCadObjectType
 from support.kicad import needs_kicad, open_kicad
 
+from kisim import native
 from kisim.circuit import convert, model
 from kisim.engine import Engine
 from kisim.engine.transient import TransientEngine
@@ -311,3 +312,35 @@ def test_led_button_lights_while_pressed_and_dims_with_a_larger_resistor():
     engine = Engine(circuit)
     _click(engine, button, engine.inputs()[button.uuid])
     assert 1e-3 < current() < lit / 2
+
+
+@pytest.mark.chips
+@pytest.mark.skipif(native.library() is None, reason="needs KiSim's compiled code")
+def test_the_weather_station_tells_what_its_sensor_senses_and_warns_of_frost():
+    circuit, parts = _circuit("arduino_weather")
+    (board,), (sensor,), (led,) = (_kinds(parts, r) for r in ("avr", "barometer", "led"))
+    found, _ = channels.sources(_one(parts, "SC"), circuit)
+    assert [s.name for s in found] == ["TP1", "TP2"]
+    program = board.params["program"]
+    program.load(EXAMPLES / "arduino_weather" / "weather" / "weather.ino.hex")
+    engine = TransientEngine(circuit, speed=math.inf, watch=channels.watched(found))
+
+    def told(lines):
+        text, deadline = b"", time.monotonic() + 20
+        while text.count(b"\n") < lines:
+            assert time.monotonic() < deadline, f"too slow; it sent {text}"
+            time.sleep(0.005)
+            engine.step()
+            text += program.received()
+        return text.decode().splitlines()
+
+    engine.start()
+    try:
+        assert told(2) == ["Weather station ready.", "25.0 C  1013 hPa  50 %"]
+        assert engine.read()[led.uuid]["i"] < 1e-4
+        state = engine.inputs()[sensor.uuid]
+        engine.set_input(sensor.uuid, sensor.kind.typed("-7.5", state, sensor.params))
+        assert told(3)[-1] == "-7.5 C  1013 hPa  50 %  frost!"
+        assert engine.read()[led.uuid]["i"] > 1e-3
+    finally:
+        engine.stop()
