@@ -69,7 +69,9 @@ def with_picture(
         px, py = symbols._apply(undo, (corner[0] + x * MM, corner[1] + y * MM))
         target.x_nm, target.y_nm = round(px), round(py)
 
-    for shape in reversed(picture.shapes):  # KiCad shows the first one of those that overlap
+    # Of shapes that overlap, KiCad's OpenGL canvas shows the first one and its Cairo canvas, which it
+    # falls back to, the last. So they go in from the top down, and then back up
+    for shape in [*reversed(picture.shapes), *picture.shapes[1:]]:
         item = sch.SchematicGraphicShape()
         drawn = item.shape
         # Any width it would show, at 0 as KiCad's default of 0.15 mm: most of a display's pixel

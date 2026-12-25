@@ -56,10 +56,10 @@ def test_a_picture_is_upright_however_its_symbol_is_turned(turn):
     corner = pictures.place(instance, instance.definition, 30, 10)
     result = pictures.with_picture(instance, instance.definition, picture, corner)
     left, top = (v / MM for v in corner)
-    assert _drawn(instance, result) == [  # what lies on top first, as KiCad draws
-        ((2, 2, 2), (left + 2, top + 1, left + 4, top + 3)),
-        ((1, 1, 1), (left, top, left + 30, top + 10)),
-    ]
+    disc = ((2, 2, 2), (left + 2, top + 1, left + 4, top + 3))
+    board = ((1, 1, 1), (left, top, left + 30, top + 10))
+    # What lies on top is both first, for KiCad's OpenGL canvas, and last, for its Cairo one
+    assert _drawn(instance, result) == [disc, board, disc]
     wide = symbols._matrix(instance.transform)[0] == 0
     assert left == pytest.approx((10 if wide else 5) + 2.54)
     # Stop, or the clean-up after a crash, takes it away again
@@ -106,7 +106,7 @@ def test_a_display_shows_its_screen_beside_its_symbol_and_stop_leaves_no_trace(t
         screen.frame = Frame((1 << 127, *[0] * 63), 255)
         view.show(uuid, {})
         lit = _drawn(ds1().proto, ds1().definition.proto)
-        assert len(lit) == len(blank) + 1
+        assert len(lit) == len(blank) + 2
 
         turned = ds1()
         turned.proto.transform.orientation = sch.SchematicSymbolOrientation.SSO_90
