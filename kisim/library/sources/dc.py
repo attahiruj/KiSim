@@ -1,6 +1,6 @@
 """What the DC sources share: a value read from a field, which can be changed during a run.
 
-Its − and + buttons step it by KiSim.Step, or else by about a tenth of the value set. It stays
+Its − and + buttons step it by KiSim.Step, or else by 1 of the unit it is shown in. It stays
 between KiSim.Min and KiSim.Max, or else between 0 and a round number at least three times the
 value set, such as 20 V for 5 V, so that a slip of the hand does not put 500 V on a 5 V circuit. A
 source set to 0 can go both ways."""
@@ -8,10 +8,11 @@ source set to 0 can go both ways."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from kisim.circuit.errors import ModelError
 from kisim.circuit.quantity import Quantity, round_above
-from kisim.circuit.units import nice_step, read_value
+from kisim.circuit.units import read_value
 from kisim.library.kind import Kind, field
 
 ROOM = 3  # how many times the value set the limit is, at least
@@ -25,14 +26,13 @@ class DcSource(Kind):
     unit = ""
     what = ""  # "voltage" or "current"
     example = ""  # of what the fields may say
-    from_zero = (1.0, 0.1)  # the limit and step of one set to 0
+    from_zero = 1.0  # the limit of one set to 0
 
     def params(self, part):
         start = self._read(part, self.source_field)
-        limit, step = (
-            (round_above(ROOM * abs(start)), nice_step(start, 0)) if start else self.from_zero
-        )
+        limit = round_above(ROOM * abs(start)) if start else self.from_zero
         low, high = (0.0 if start > 0 else -limit), (0.0 if start < 0 else limit)
+        step = None
         if self._given(part, "KiSim.Step"):
             step = abs(self._read(part, "KiSim.Step"))
             if not step:
@@ -41,7 +41,8 @@ class DcSource(Kind):
             low = self._read(part, "KiSim.Min")
         if self._given(part, "KiSim.Max"):
             high = self._read(part, "KiSim.Max")
-        quantity = Quantity(self.what, self.unit, start, low, high, step, prefixed=True)
+        quantity = Quantity(self.what, self.unit, start, low, high, prefixed=True)
+        quantity = replace(quantity, step=step or quantity.one())
         if not low <= start <= high:
             raise ModelError(
                 f"{self.source_field} is {quantity.text(start)}, outside its limits,"

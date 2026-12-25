@@ -20,7 +20,7 @@ class CurrentSource(DcSource):
     unit = "A"
     what = "current"
     example = "10m"
-    from_zero = (0.1, 1e-3)
+    from_zero = 0.1
 
     def stock_fields(self, value, sim_params, symbol=""):
         # KiCad's own simulator keeps the current in Sim.Params as dc=10m; else try the Value

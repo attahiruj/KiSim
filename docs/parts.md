@@ -58,14 +58,14 @@ across the screen.
 
 | Part | − and + step by | Limits |
 |---|---|---|
-| DC voltage source (`VDC`, `Battery`, `Battery_Cell`) | about a tenth of the value set (1 V for 9 V), or `KiSim.Step` | 0 to a round number at least 3 times the value set (20 V for 5 V, 50 V for 9 V), or `KiSim.Min` and `KiSim.Max` |
-| DC current source (`IDC`) | about a tenth of the value set (100 µA for 1 mA), or `KiSim.Step` | The same (0 to 5 mA for 1 mA) |
-| Potentiometer | a tenth of the track, towards pin 3 (−) or pin 1 (+) | 0 to 100 % |
+| DC voltage source (`VDC`, `Battery`, `Battery_Cell`) | 1 V (1 mV for one set in millivolts), or `KiSim.Step` | 0 to a round number at least 3 times the value set (20 V for 5 V, 50 V for 9 V), or `KiSim.Min` and `KiSim.Max` |
+| DC current source (`IDC`) | 1 of the unit shown (1 mA for 5 mA), or `KiSim.Step` | The same (0 to 5 mA for 1 mA) |
+| Potentiometer | 1 % of the track, towards pin 3 (−) or pin 1 (+) | 0 to 100 % |
 | Temperature sensor, thermistor | 1 °C | The part's own range |
 | DHT11, DHT22 | 1 °C or 1 %. Click the sensor to choose which | The part's own range |
-| Photoresistor | 1, 2, 5, 10, 20... lux, down to 0 | The part's own range |
+| Photoresistor | 1 lux | The part's own range |
 
-- **Click − or +** to step the setting. Rapid taps each count. A button turns grey at its limit.
+- **Click − or +** to step the setting by 1. For a bigger change, type it. Rapid taps each count. A button turns grey at its limit.
 - **Click the setting** to read the part's values.
 - **Double-click the setting** to type a number. The unit stands beside the field and the limits
   below it, so there is no unit to type. Up, Down and the mouse wheel step it, Enter sets it and

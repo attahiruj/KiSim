@@ -228,7 +228,7 @@ EXAMPLES = [
         "\n"
         "Press Start, then try: Autoset;\n"
         "Math A-B; Cursors; XY; Single.\n"
-        "Click RV1's - and + to turn it a tenth at a time: D grows and shrinks.\n"
+        "Click RV1 to turn it a tenth at a time, or - and + for 1 %: D grows and shrinks.\n"
         "Click SW1 to load the RC filter with R3: B shrinks.",
         [
             P(
@@ -301,7 +301,7 @@ EXAMPLES = [
         "between them to type one.\n"
         "Left to right:\n"
         "- Click SW2 to overload the battery through R1: F1 blows. Click F1 to replace it.\n"
-        "- Click RV1's + to turn it a tenth at a time: past halfway, Q1 lights the lamp LP1,\n"
+        "- Click RV1 to turn it a tenth at a time, or - and + for 1 %: past halfway, Q1 lights LP1,\n"
         "  brighter at each click. R2 keeps Q1's gate between 0 and 2.8 V.\n"
         "- Click SW3 to send current to the red LED D2 or the green D1.\n"
         "- Click SW4 to sound the buzzer BZ1. To hold it, click, then press again and hold.\n"
@@ -413,7 +413,7 @@ EXAMPLES = [
         "value between them to type one.\n"
         "\n"
         "Left to right:\n"
-        "- A night light. Click - on the photoresistor R2 to make it darker: at about 20 lx its\n"
+        "- A night light. Double-click the light on R2 and type 5 to make it darker: below 20 lx its\n"
         "  resistance is high enough for Q1 to light D1.\n"
         "- The LM35, U1, gives 10 mV per degree: 250 mV at 25 \u00b0C, on the scope's input B.\n"
         "- The thermistor TH1 falls as it warms: TP1 is at 2.5 V at 25 \u00b0C, and lower above.\n"
@@ -500,7 +500,7 @@ EXAMPLES = [
         "its own supply, as from USB, and gives 5 V to the light sensor.\n"
         "\n"
         "Press Start, then:\n"
-        "- Click - on the photoresistor R2 to make it darker: D1 lights, brighter at each click.\n"
+        "- Double-click the light on R2, 100 lx, and type 10: D1 lights. Type 1: it is brighter.\n"
         "- The scope shows how: TP1 is the pin's PWM, wider the darker it is. TP2 is the sensor.\n"
         "- Click SW1, the button: the light goes off. Click it again, and the light is back on.\n"
         "- Click U1 for its window: its serial port reports twice a second. Type - and press\n"

@@ -32,7 +32,7 @@ class VoltageSource(DcSource):
     unit = "V"
     what = "voltage"
     example = "5"
-    from_zero = (10.0, 0.5)
+    from_zero = 10.0
 
     def stock_fields(self, value, sim_params, symbol=""):
         # KiCad's own simulator keeps the voltage in Sim.Params as dc=5; else try the Value

@@ -110,12 +110,10 @@ def test_a_photoresistor_falls_with_light(name, lux, ohms):
     assert _divider(sensor) == pytest.approx(ohms, rel=2e-3)
 
 
-def test_light_steps_over_decades_and_reaches_darkness():
+def test_light_steps_by_one_and_reaches_darkness():
     light = photoresistor.KIND.quantities[0]
-    assert light.moved(100, 1) == 200
-    assert light.moved(300, 1) == 500
-    assert light.moved(300, -1) == 200
-    assert light.moved(10, -4) == 0
+    assert light.moved(100, 1) == 101
+    assert light.moved(3, -4) == 0
     assert light.moved(0, 1) == 1
     assert light.moved(100e3, 1) == 100e3
 

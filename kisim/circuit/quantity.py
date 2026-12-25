@@ -23,8 +23,7 @@ class Quantity:
     default: float
     low: float
     high: float
-    # What − and + change it by, or None to go 0, 1, 2, 5, 10, 20..., for one spanning decades
-    step: float | None = 1.0
+    step: float = 1.0  # what − and + change it by
     prefixed: bool = False  # whether it is shown with SI prefixes, such as 2 mA for 0.002 A
 
     @property
@@ -88,32 +87,21 @@ class Quantity:
             raise ValueError(text)
         return units.read_value(text[: len(text) - len(self.unit)], "")
 
+    def one(self) -> float:
+        """1 of the unit `default` is shown in, such as 1 mA for 5 mA, but at most 1 of its own."""
+        return min(self._scale(self.shown(self.default)[1]), 1.0)
+
     def _scale(self, unit: str) -> float:
         return units.PREFIXES[unit[0]] if self.prefixed and unit != self.unit else 1.0
 
     def moved(self, value: float, steps: int) -> float:
         """`value` after `steps` presses of + (or of −, below 0), kept in range."""
-        if self.step is not None:
-            value = float(f"{value + steps * self.step:.10g}")
-        else:
-            for _ in range(abs(steps)):
-                value = min(max(_rung(value, up=steps > 0), self.low), self.high)
+        value = float(f"{value + steps * self.step:.10g}")
         return min(max(value, self.low), self.high)
 
     def ends(self, value: float) -> tuple[bool, bool]:
         """Whether `value` can go no lower, and no higher."""
         return value <= self.low, value >= self.high
-
-
-def _rung(value: float, up: bool) -> float:
-    """The next of 0, 1, 2, 5, 10, 20... above or below `value`."""
-    if value < 1 or (value <= 1 and not up):
-        return 1.0 if up else 0.0
-    power = math.floor(math.log10(value))
-    rungs = [float(f"{m}e{e}") for e in (power - 1, power, power + 1) for m in LADDER]
-    if up:
-        return min(r for r in rungs if r > value * (1 + 1e-9))
-    return max(r for r in rungs if r < value * (1 - 1e-9))
 
 
 def round_above(value: float) -> float:

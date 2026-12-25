@@ -81,9 +81,12 @@ def test_inputs_change_on_click_or_buttons_and_reach_the_netlist(kind: Kind):
         ("vsource", {"KiSim.V": "9"}, 9.0, [-1] * 12, "0 V"),  # never below 0
         ("vsource", {"KiSim.V": "5", "KiSim.Max": "6"}, 5.0, [1] * 9, "6 V"),
         ("vsource", {"KiSim.V": "5", "KiSim.Step": "0.1"}, 5.0, [-1, -1], "4.8 V"),
-        ("vsource", {"KiSim.V": "3.3"}, 3.3, [1], "3.8 V"),
+        ("vsource", {"KiSim.V": "3.3"}, 3.3, [1], "4.3 V"),
         ("vsource", {"KiSim.V": "-5"}, -5.0, [1] * 20, "0 V"),  # nor above it, if negative
-        ("isource", {"KiSim.I": "1m"}, 1e-3, [1, 1], "1.2 mA"),
+        ("isource", {"KiSim.I": "1m"}, 1e-3, [1, 1], "3 mA"),
+        ("vsource", {"KiSim.V": "500m"}, 0.5, [1], "501 mV"),
+        ("vsource", {"KiSim.V": "2k"}, 2000.0, [1], "2.001 kV"),
+        ("vsource", {"KiSim.V": "0"}, 0.0, [1], "1 V"),
         ("isource", {"KiSim.I": "10m", "KiSim.Step": "5mA"}, 10e-3, [-1], "5 mA"),
     ],
 )
@@ -103,11 +106,13 @@ def test_potentiometer_buttons_move_the_wiper_and_stop_at_the_ends():
     params = {"ohms": 10e3, "position": 0.5, "zigzag": False}
     state = kind.initial_input(params)
     assert kind.setting(state, params) == "50 %"
-    for _ in range(8):
+    state = kind.adjust(state, 1, params)
+    assert kind.setting(state, params) == "51 %"
+    for _ in range(60):
         state = kind.adjust(state, 1, params)
     assert kind.setting(state, params) == "100 %"
     state = kind.adjust(state, -1, params)
-    assert kind.setting(state, params) == "90 %"
+    assert kind.setting(state, params) == "99 %"
     assert kind.clickable  # clicking its body still walks it back and forth
 
 

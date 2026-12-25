@@ -87,8 +87,18 @@ def test_every_adjustable_part_keeps_within_its_limits():
         state = kind.initial_input(params)
         quantity = kind.quantity(state, params)
         assert math.isfinite(quantity.low) and math.isfinite(quantity.high), kind.role
-        for steps, end in ((-10_000, quantity.low), (10_000, quantity.high)):
+        for steps, end in ((-1_000_000, quantity.low), (1_000_000, quantity.high)):
             assert kind.value(kind.adjust(state, steps, params), params) == end, kind.role
+
+
+def test_buttons_step_by_one():
+    for kind in (k for k in library.KINDS.values() if k.adjustable):
+        params = checks.example(kind, min(kind.stock))[1]
+        quantity = kind.quantity(kind.initial_input(params), params)
+        middle = (quantity.low + quantity.high) / 2
+        unit = quantity.shown(quantity.default)[1]
+        moved = float(quantity.number(quantity.moved(middle, 1) - middle, unit))
+        assert moved == pytest.approx(0.001 if unit.startswith("k") else 1), kind.role
 
 
 def test_numbers_are_shown_and_read_in_the_same_unit():

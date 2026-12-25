@@ -12,7 +12,7 @@ from kisim.library.variant import Family, Variant
 
 class Photoresistor(Resistive, Family):
     role = "photoresistor"
-    quantities = (Quantity("light", "lx", 100.0, 0.0, 100e3, step=None),)
+    quantities = (Quantity("light", "lx", 100.0, 0.0, 100e3),)
     # Senba GL55 datasheet: the middle of the range at 10 lux, gamma from 10 to 100 lux, and dark
     # resistance
     variants = (

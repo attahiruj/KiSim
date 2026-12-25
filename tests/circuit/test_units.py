@@ -41,17 +41,6 @@ def test_reading_follows_the_order_asked_for():
 
 
 @pytest.mark.parametrize(
-    "value, step", [(9, 1), (5, 0.5), (12, 1), (3.3, 0.5), (1.5, 0.2), (230, 20), (1e-3, 1e-4)]
-)
-def test_nice_step_is_a_round_tenth(value, step):
-    from kisim.circuit.units import nice_step
-
-    assert nice_step(value, 1.0) == pytest.approx(step)
-    assert nice_step(-value, 1.0) == pytest.approx(step)
-    assert nice_step(0, 0.5) == 0.5
-
-
-@pytest.mark.parametrize(
     "value, unit, text",
     [(9, "V", "9 V"), (9.5, "V", "9.5 V"), (5e-4, "A", "500 µA"), (1.2e-3, "A", "1.2 mA"),
      (0, "V", "0 V"), (12.25, "V", "12.25 V")],

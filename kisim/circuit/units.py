@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 
 # What KiSim.Probe may ask a part to show next to it: its voltage, its current, or both
@@ -39,16 +38,6 @@ def setting(value: float, unit: str) -> str:
     prefixes = ((1e6, "M"), (1e3, "k"), (1, ""), (1e-3, "m"), (1e-6, "µ"), (1e-9, "n"))
     scale, prefix = next(((s, p) for s, p in prefixes if abs(value) >= s), (1e-12, "p"))
     return f"{value / scale:.4g} {prefix}{unit}"
-
-
-def nice_step(value: float, fallback: float) -> float:
-    """A round step for stepping `value` by hand: about a tenth of it, as 1, 2 or 5 times a
-    power of ten, such as 1 for 9 or 0.5 for 5. `fallback` for 0."""
-    if not value:
-        return fallback
-    tenth = abs(value) / 10
-    power = 10 ** math.floor(math.log10(tenth))
-    return min((m * power for m in (1, 2, 5, 10)), key=lambda s: abs(math.log(s / tenth)))
 
 
 # Unit names a value may end with, by unit, and the letter that may stand for its decimal point

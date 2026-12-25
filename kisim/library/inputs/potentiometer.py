@@ -1,7 +1,7 @@
 """A potentiometer. Its Value is the whole track's resistance. Each click during a run moves the
 wiper (pin 2) a tenth of the way along the track, back and forth between pin 3 and pin 1.
 KiSim.Position sets where it starts: 0 at pin 3, 1 at pin 1, 0.5 if not set. Its − and +
-buttons move the wiper a tenth towards pin 3 or pin 1, stopping at the ends. Its i is the
+buttons move the wiper 1 % towards pin 3 or pin 1, stopping at the ends. Its i is the
 current into pin 1, and its v is the wiper's voltage over pin 3's."""
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from kisim.circuit.units import parse_value
 from kisim.library.kind import Kind, number
 from kisim.library.sketch import Line
 
-STEP = 0.1
-WIPER = Quantity("position", "%", default=50.0, low=0.0, high=100.0, step=STEP * 100)
+STEP = 0.1  # of the track, at each click on the part itself
+WIPER = Quantity("position", "%", default=50.0, low=0.0, high=100.0)
 SMALLEST_OHMS = 1e-3  # a wiper at the end of the track; ngspice refuses 0 ohms
 
 # The stock US symbol's zigzag, from pin 3 to pin 1

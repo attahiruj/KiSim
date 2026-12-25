@@ -2791,7 +2791,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "KiSim example: sensors. Each has - and + buttons for what it senses; double-click the\nvalue between them to type one.\n\nLeft to right:\n- A night light. Click - on the photoresistor R2 to make it darker: at about 20 lx its\n  resistance is high enough for Q1 to light D1.\n- The LM35, U1, gives 10 mV per degree: 250 mV at 25 °C, on the scope's input B.\n- The thermistor TH1 falls as it warms: TP1 is at 2.5 V at 25 °C, and lower above.\n- The DHT11, U2, answers in bits on its DATA wire, on the scope's input A. A chip asks\n  by holding the wire low; here SW1 does. In the scope, press Autoset, click the\n  trigger's Level and type 2.5, then press Single. Click SW1: once it is back up, 40 bits\n  follow. Click U2 to choose whether its buttons change the temperature or the humidity."
+	(text "KiSim example: sensors. Each has - and + buttons for what it senses; double-click the\nvalue between them to type one.\n\nLeft to right:\n- A night light. Double-click the light on R2 and type 5 to make it darker: below 20 lx its\n  resistance is high enough for Q1 to light D1.\n- The LM35, U1, gives 10 mV per degree: 250 mV at 25 °C, on the scope's input B.\n- The thermistor TH1 falls as it warms: TP1 is at 2.5 V at 25 °C, and lower above.\n- The DHT11, U2, answers in bits on its DATA wire, on the scope's input A. A chip asks\n  by holding the wire low; here SW1 does. In the scope, press Autoset, click the\n  trigger's Level and type 2.5, then press Single. Click SW1: once it is back up, 40 bits\n  follow. Click U2 to choose whether its buttons change the temperature or the humidity."
 		(exclude_from_sim no)
 		(at 20.32 99.06 0)
 		(effects

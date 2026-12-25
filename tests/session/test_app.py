@@ -380,15 +380,15 @@ def test_what_is_clicked_while_paused_shows_at_once_and_acts_once_it_goes_on(kic
         app._toggle_pause()
         for _ in range(4):
             app._tick()
-        assert app._inputs[ids["SW1"]] is True and app._inputs[ids["V1"]] == 5.5
+        assert app._inputs[ids["SW1"]] is True and app._inputs[ids["V1"]] == 6
         assert app._view._shown[ids["SW1"]]["look"] is True
-        assert app._view._shown[ids["V1"]]["setting"][0] == "5.5 V"
+        assert app._view._shown[ids["V1"]]["setting"][0] == "6 V"
         assert app._parts[ids["D1"]]["glow"] < 0.01
         assert "press \u25b6" in app._message(paused=True)
         app._toggle_pause()
         app._tick()
         assert app._parts[ids["D1"]]["glow"] > 0.5
-        assert app._parts[ids["V1"]]["v"] == pytest.approx(5.5)
+        assert app._parts[ids["V1"]]["v"] == pytest.approx(6)
     finally:
         app._view.stop()
         app._write_state(running=False)

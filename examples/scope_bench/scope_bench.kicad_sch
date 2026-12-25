@@ -1870,7 +1870,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "KiSim example: the oscilloscope with its inputs wired\n\nV1 is a 1 kHz, 0 to 5 V pulse.\nA shows it; B the RC filter R1 C1; C the RL circuit R2 L1, whose inductor kicks back at each edge.\nV2 is a 3 kHz sine, and RV1 sets how much of it reaches D.\n\nPress Start, then try: Autoset;\nMath A-B; Cursors; XY; Single.\nClick RV1's - and + to turn it a tenth at a time: D grows and shrinks.\nClick SW1 to load the RC filter with R3: B shrinks."
+	(text "KiSim example: the oscilloscope with its inputs wired\n\nV1 is a 1 kHz, 0 to 5 V pulse.\nA shows it; B the RC filter R1 C1; C the RL circuit R2 L1, whose inductor kicks back at each edge.\nV2 is a 3 kHz sine, and RV1 sets how much of it reaches D.\n\nPress Start, then try: Autoset;\nMath A-B; Cursors; XY; Single.\nClick RV1 to turn it a tenth at a time, or - and + for 1 %: D grows and shrinks.\nClick SW1 to load the RC filter with R3: B shrinks."
 		(exclude_from_sim no)
 		(at 15.24 183.134 0)
 		(effects
