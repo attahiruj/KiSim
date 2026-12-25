@@ -99,6 +99,7 @@ class App:
         else:
             self._engine = Engine(self._circuit)
         self._scopes: dict[str, ScopeWindow] = {}
+        self._panel: Panel | None = None
         self._failure = ""  # why the circuit cannot be simulated any more, shown in the panel
         self._own_pause = False  # paused, when the state file that says so cannot be written
         self._unsolved = False  # inputs were changed while paused
@@ -147,7 +148,7 @@ class App:
         self._write_state(running=True)
         if self._run_settings.start_paused:
             self._wait_for_play()
-        panel = Panel(
+        panel = self._panel = Panel(
             on_pause=self._toggle_pause,
             on_stop=lambda: setattr(self, "_stopping", True),
             on_restart=lambda: setattr(self, "_restarting", True),
@@ -170,10 +171,8 @@ class App:
                 if self._restarting:
                     self._patiently(self.restart)
                 self._patiently(self._tick, tries=1)
-                now = time.monotonic()
-                for scope in self._scopes.values():
-                    scope.update(now)
-                self._programs.update(now)
+                self._update_scopes()
+                self._programs.update(time.monotonic())
                 paused = self._paused
                 if self._ready and not paused:
                     self._ready = False  # played
@@ -432,9 +431,10 @@ class App:
                 self._typed(uuid, value)
 
     def _wait(self) -> None:
-        """Sleep until the next tick, which comes sooner after a mouse click."""
+        """Wait for the next tick, which comes sooner after a mouse click. Meanwhile KiSim's own
+        windows go on: a scope needs more than a tick's rate to look and feel smooth."""
         end = time.monotonic() + (QUICK_TICK if self._taps is not None else TICK)
-        while (now := time.monotonic()) < end:
+        while (now := time.monotonic()) < end and not (self._stopping or self._restarting):
             self._is_clicking()  # notes when the button goes down and up
             state = self._mouse.read()
             if state is not None and self._mouse.right:
@@ -452,7 +452,15 @@ class App:
                 end = min(end, now + QUICK_TICK)
                 time.sleep(QUICK_TICK)
                 return
-            time.sleep(min(QUICK_TICK, max(end - now, 0)))
+            self._update_scopes()
+            if self._panel is not None:
+                self._panel.serve()
+            time.sleep(min(QUICK_TICK, max(end - time.monotonic(), 0)))
+
+    def _update_scopes(self) -> None:
+        now = time.monotonic()
+        for scope in self._scopes.values():
+            scope.update(now)
 
     def _changed(self, uuid: str) -> None:
         """Put a part's new input into the simulation, and show the result. While paused, only the

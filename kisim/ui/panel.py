@@ -192,6 +192,15 @@ class Panel:
                 else:
                     self._probe.pack_forget()
                 self._reading = reading
+        except Exception:  # the window went away; carry on without it
+            self.close()
+        self.serve()
+
+    def serve(self) -> None:
+        """Let Tk handle what has happened in any of KiSim's windows, and draw them."""
+        if self._root is None:
+            return
+        try:
             self._root.update()
         except Exception:  # the window went away; carry on without it
             self.close()

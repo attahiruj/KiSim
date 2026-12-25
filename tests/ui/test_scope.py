@@ -275,3 +275,14 @@ def test_a_saved_scale_is_left_alone(scope):
         on_change=lambda _s: None,
     )  # fmt: skip
     assert list(other._new) == ["B"]
+
+
+def test_drawing_does_not_load_a_font_each_time(scope, monkeypatch):
+    # Loading one takes ten times as long as the rest of a redraw: the scope lagged for it
+    import tkinter.font
+
+    made = []
+    monkeypatch.setattr(tkinter.font.Font, "__init__", lambda *a, **k: made.append(a))
+    monkeypatch.setattr(tkinter.font.Font, "__del__", lambda self: None)
+    scope._draw(scope.display.frame, 0.01)
+    assert not made and _texts(scope, "scale")

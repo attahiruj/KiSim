@@ -365,9 +365,7 @@ class ScopeWindow:
         window.protocol("WM_DELETE_WINDOW", self.hide)
         window.attributes("-topmost", True)
         # On a high-density screen the fonts are larger in pixels, and so is the window
-        import tkinter.font
-
-        line = tkinter.font.Font(font=FONT).metrics("linespace")
+        line = int(window.tk.call("font", "metrics", FONT, "-linespace"))
         self._scale = max(line / 16, 1.0)
         default = [round(size * self._scale) for size in DEFAULT_SIZE]
         geometry = self.settings.geometry or f"{default[0]}x{default[1]}"
@@ -662,11 +660,9 @@ class ScopeWindow:
 
         # The heading and the rows share column widths, so their columns line up: the first
         # fits the longest trace name, and the rest share what is left evenly
-        import tkinter.font
-
         columns = (*MEASURES, *CURSOR_COLUMNS)
         names = [*self.display.names, math_label("A-B", self.display.names)]
-        first = max(tkinter.font.Font(font=BOLD).measure(name) for name in names) + 12
+        first = max(self._text_width(BOLD, name) for name in names) + 12
         self._table_grids = (heading, body)
         for grid in (heading, body):
             grid.columnconfigure(0, minsize=first)
@@ -1772,13 +1768,15 @@ class ScopeWindow:
         for text, color in legend:
             x = self._tag(x, 11, text, color, "w", "scale") + 10
 
+    def _text_width(self, font: tuple, text: str) -> int:
+        """In pixels. Asks Tk about the font its widgets already use: a tkinter.font.Font would
+        load the font anew each time, which takes longer than drawing the whole screen."""
+        return int(self._window.tk.call("font", "measure", font, text))
+
     def _spaced(self, texts: dict[int, str]) -> dict[int, str]:
         """Of labels for the divisions across, every one, every other one or fewer: as many as
         fit side by side."""
-        import tkinter.font
-
-        font = tkinter.font.Font(font=SMALL)
-        widest = max((font.measure(text) for text in texts.values()), default=0) + 10
+        widest = max((self._text_width(SMALL, text) for text in texts.values()), default=0) + 10
         stride = 1
         while stride < DIVISIONS_X and widest > stride * self._size[0] / DIVISIONS_X:
             stride += 1
