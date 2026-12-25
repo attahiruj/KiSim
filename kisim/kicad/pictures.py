@@ -96,17 +96,17 @@ def with_picture(
 
 
 def areas(schematic, but: str) -> list[Area]:
-    """What the sheet has on it that a picture should not cover, except the symbol with UUID
-    `but`: other symbols, their text, wires and labels."""
+    """What the sheet has on it that a picture should not cover: symbols, but for the body of the
+    one with UUID `but`, their text, wires and labels."""
     found = []
     for symbol in schematic.get_symbols():
         instance = symbol.proto
-        if instance.id.value == but:
-            continue
         m = symbols._matrix(instance.transform)
         ox, oy = instance.position.x_nm, instance.position.y_nm
         points = [symbols._apply(m, p) for p in symbols._outline(instance.definition.items)]
-        boxes = symbols._field_boxes(instance) + ([_around(points)] if points else [])
+        boxes = symbols._field_boxes(instance)
+        if points and instance.id.value != but:
+            boxes.append(_around(points))
         found += [(a + ox, b + oy, c + ox, d + oy) for a, b, c, d in boxes]
     size = symbols.READOUT_SIZE
     for line in schematic.get_lines():

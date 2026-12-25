@@ -502,6 +502,7 @@ def test_a_push_button_comes_up_by_itself(kicad, monkeypatch):
         "arduino_weather",
         "arduino_lcd",
         "arduino_oled",
+        "display_stress",
     ],
 )
 def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
@@ -514,7 +515,7 @@ def test_every_part_of_an_example_can_be_clicked(name, tmp_path, monkeypatch):
     from kisim import native
     from kisim.kicad import symbols
 
-    if name.startswith("arduino") and native.library() is None:
+    if name.startswith(("arduino", "display")) and native.library() is None:
         pytest.skip("KiSim's compiled code is not built")
     source = Path(__file__).parents[2] / "examples" / name
     shutil.copytree(source, tmp_path / name, ignore=shutil.ignore_patterns("~*", "*.lck"))
@@ -613,3 +614,36 @@ def test_a_setting_typed_in_kicads_own_editor_counts_and_is_stepped_from(kicad, 
         app._view.stop()
         app._write_state(running=False)
     assert not schematic.is_document_modified()
+
+
+def test_slow_redraws_let_clicks_through_and_go_on_where_they_were(monkeypatch):
+    import collections
+
+    from kisim.session import app as app_module
+
+    now, shown = [100.0], []
+
+    def show(uuid, _values):
+        shown.append(uuid)
+        now[0] += 0.05  # as a display with much on it takes
+
+    app = App.__new__(App)
+    app._parts = {name: {} for name in "abcde"}
+    app._to_show, app._redrawn_at = collections.deque(), 0.0
+    app._view = type("V", (), {"show": staticmethod(show)})()
+    app._circuit = type("C", (), {"timed": True})()
+    clicking = [False]
+    monkeypatch.setattr(app, "_is_clicking", lambda: clicking[0])
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: now[0])
+
+    assert not app._redraw() and shown == ["a", "b"]
+    clicking[0] = True
+    assert not app._redraw() and shown == ["a", "b"]
+    clicking[0] = False
+    assert not app._redraw() and app._redraw()
+    assert shown == list("abcde")
+    assert not app._redraw() and shown[5:] == ["a", "b"]  # the next round is due already
+    now[0] += 1
+    assert not app._redraw() and app._redraw() and shown == list("abcde") * 2
+    app._redrawn_at = now[0]
+    assert not app._redraw() and len(shown) == 10  # and now it is not

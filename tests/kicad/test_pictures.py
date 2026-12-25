@@ -101,7 +101,10 @@ def test_a_display_shows_its_screen_beside_its_symbol_and_stop_leaves_no_trace(t
         x, y = ds1().position.x, ds1().position.y
         area = pictures._around([p for _, (a, b, c, d) in blank for p in ((a, b), (c, d))])
         area = (area[0] * MM + x, area[1] * MM + y, area[2] * MM + x, area[3] * MM + y)
-        assert not any(pictures._overlap(area, a) for a in pictures.areas(schematic, uuid))
+        taken = pictures.areas(schematic, uuid)
+        assert not any(pictures._overlap(area, a) for a in taken)
+        own = [(a + x, b + y, c + x, d + y) for a, b, c, d in symbols._field_boxes(ds1().proto)]
+        assert own and set(own) <= set(taken)  # nor may it cover its own text
 
         screen.frame = Frame((1 << 127, *[0] * 63), 255)
         view.show(uuid, {})

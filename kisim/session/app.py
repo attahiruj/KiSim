@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import dataclasses
 import signal
@@ -39,6 +40,7 @@ GIVE_UP_AFTER = 10.0  # seconds without an answer before deciding KiCad has clos
 CLICK = 0.3  # seconds a mouse button is down for a click, at most: longer is a hold or a drag
 SELECTING = 0.06  # seconds KiCad gets to select what was clicked, once the button is up
 REDRAW_EVERY = 0.2  # seconds between redraws of changing parts while running over time
+REDRAW_FOR = 0.08  # seconds of them in a row before looking for a click again
 STEPS_PER_SCREEN = 500  # at least, across a scope's screen
 # The same with chips, which cost time at every step. Their edges are exact whatever the steps,
 # and ngspice takes smaller ones by itself where a signal bends
@@ -104,6 +106,7 @@ class App:
         self._own_pause = False  # paused, when the state file that says so cannot be written
         self._unsolved = False  # inputs were changed while paused
         self._redrawn_at = 0.0
+        self._to_show: collections.deque[str] = collections.deque()  # parts still to be redrawn
         # The state of each part that takes clicks, such as whether a button is pressed
         self._inputs = initial_inputs(self._circuit.components)
         self._parts: dict[str, dict] = {}
@@ -267,17 +270,27 @@ class App:
             self._engine.capture.keep = max(
                 [scope.history() for scope in self._scopes.values()] + [SHORTEST_HISTORY]
             )
-            now = time.monotonic()
-            if now - self._redrawn_at < REDRAW_EVERY:
-                return  # redrawing parts costs KiCad time; a few times a second is plenty
-            self._redrawn_at = now
-        for uuid, values in self._parts.items():
-            if self._is_clicking():
-                self._redrawn_at = 0.0  # the rest at the next tick
-                return
-            self._view.show(uuid, values)
+        if not self._redraw():
+            return
         if self._was_saved():
             self._clean_saved_file()
+
+    def _redraw(self) -> bool:
+        """Show what changed, but not for long: displays can take KiCad a tenth of a second each,
+        and clicks wait meanwhile. Later calls go on with the rest. Whether all of it is shown."""
+        now = time.monotonic()
+        if not self._to_show:
+            if self._circuit.timed and now - self._redrawn_at < REDRAW_EVERY:
+                return False  # redrawing parts costs KiCad time; a few times a second is plenty
+            self._redrawn_at = now
+            self._to_show.extend(self._parts)
+        while self._to_show:
+            if self._is_clicking() or time.monotonic() - now > REDRAW_FOR:
+                return False
+            uuid = self._to_show[0]
+            self._view.show(uuid, self._parts[uuid])
+            self._to_show.popleft()
+        return True
 
     def _is_clicking(self) -> bool:
         """Whether the user is in the middle of a click that KiCad may select something for. A
@@ -374,7 +387,8 @@ class App:
             else:
                 del self._presses[uuid]
                 continue
-            self._redrawn_at = 0.0  # show it at the end of this tick
+            self._redrawn_at = 0.0  # show it at the end of this tick, first of all
+            self._to_show.appendleft(uuid)
             self._changed(uuid)
 
     def _follow_taps(self) -> None:
