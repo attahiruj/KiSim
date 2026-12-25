@@ -26,7 +26,13 @@ class Pin:
     """One pin. `up` and `down` are how strongly it pulls to its supply and to ground, in
     siemens: a driven pin has one of them, a pull-up a small `up`, and a pin let go neither."""
 
-    def __init__(self, name: str, connected: bool = True, ohms: float = 25.0):
+    def __init__(
+        self,
+        name: str,
+        connected: bool = True,
+        ohms: float = 25.0,
+        thresholds: tuple[float, float] = (LOW, HIGH),
+    ):
         self.name = name
         self.connected = connected
         self.volts = 0.0  # to the chip's ground
@@ -34,6 +40,7 @@ class Pin:
         self.up = self.down = 0.0
         self.changed: Callable[[Pin], None] | None = None  # for whoever runs the model
         self._ohms = ohms
+        self._low, self._high = thresholds
         self._driven: bool | None = None
         self._pull = (0.0, 0.0)
         self._watchers: list[Callable[[bool], None]] = []
@@ -60,7 +67,7 @@ class Pin:
     def sense(self, volts: float, supply: float) -> None:
         """The pin's voltage, for whoever runs the model."""
         self.volts = volts
-        high = volts > LOW * supply if self.high else volts > HIGH * supply
+        high = volts > (self._low if self.high else self._high) * supply
         if high != self.high:
             self.high = high
             for action in list(self._watchers):

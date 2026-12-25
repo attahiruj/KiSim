@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from kisim.circuit.errors import ModelError
 from kisim.library.kind import Kind
-from kisim.logic.model import Model, Pin
+from kisim.logic.model import HIGH, LOW, Model, Pin
 
 MOST_PINS = 128  # on one chip
 FEED_OHMS = 0.1  # of a board's own supplies
@@ -31,6 +31,7 @@ class Chip(Kind):
     # The names each signal pin may have on a symbol. The model knows it by the first
     signals: tuple[tuple[str, ...], ...] = ()
     drive_ohms = 25.0  # of a pin held high or low
+    thresholds = (LOW, HIGH)  # of the supply: what a pin reads as low, and as high
 
     def model(self, params: dict) -> Model:
         """A new Model of this part. Called each time the chip gets power."""
@@ -102,7 +103,8 @@ class Chip(Kind):
 
     def model_pins(self, params: dict) -> dict[str, Pin]:
         return {
-            name: Pin(name, name in params["wired"], self.drive_ohms) for name in params["signals"]
+            name: Pin(name, name in params["wired"], self.drive_ohms, self.thresholds)
+            for name in params["signals"]
         }
 
     def sensed_now(self, state, params: dict) -> dict[str, float]:

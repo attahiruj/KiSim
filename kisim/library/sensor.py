@@ -28,12 +28,15 @@ class Sensor(Kind):
     def clickable(self) -> bool:
         return len(self.quantities) > 1
 
-    def sensed(self, part, **ranges: tuple[float, float]) -> dict:
+    def sensed(self, part, **ranges: tuple[float, float] | None) -> dict:
         """Params with the part's quantities and starting values, read from its fields. `ranges`
-        narrows a quantity to what this part number can sense, as temperature=(-40, 125)."""
+        narrows a quantity to what this part number can sense, as temperature=(-40, 125), or
+        leaves out one it does not sense, as humidity=None."""
         quantities, start = [], []
         for quantity in self.quantities:
             if quantity.name in ranges:
+                if ranges[quantity.name] is None:
+                    continue
                 low, high = ranges[quantity.name]
                 quantity = replace(quantity, low=low, high=high)
             text = part.fields.get(quantity.field, "").strip()
