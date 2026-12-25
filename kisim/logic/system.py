@@ -4,6 +4,9 @@ A digital net has only chips' pins on it, and perhaps resistors up to a supply o
 Its voltage follows from who drives it, so it needs no ngspice, however fast it changes. Any other
 net belongs to the circuit: ngspice gives its voltage through sense(), and is told what the pins
 there do through `outputs`.
+
+Chips that nothing but their supplies connects need not keep step. Each such group has a Scheduler,
+or two processors that have nothing to do with each other would stop for each other's every change.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ class DigitalNet:
     pulls: list[tuple[float, Callable[[], float]]] = field(default_factory=list)
     pins: list[tuple[Chip, Pin]] = field(default_factory=list)
     volts: float = 0.0
+    scheduler: Scheduler | None = None  # its group's, or else the first one
 
     def resolve(self) -> float:
         """Its voltage to ground, from everything that pulls on it. 0 when nothing does."""
@@ -44,8 +48,10 @@ class Chip:
         make: Callable[[], Model],
         pins: dict[str, Pin],
         least: float,
+        scheduler: Scheduler,
     ):
         """`make` gives a new Model, and `least` is the supply volts it needs."""
+        self.scheduler = scheduler
         self.reference = reference
         self.pins = pins
         self.quantities: dict[str, float] = {}
@@ -64,9 +70,7 @@ class Chip:
             self.model.pins = self.pins
             self.model.quantities = dict(self.quantities)
             self.model.supply = supply
-            self.model.attach(
-                self._system.scheduler, lambda action: self._system.guard(self, action)
-            )
+            self.model.attach(self.scheduler, lambda action: self._system.guard(self, action))
             for pin in self.pins.values():
                 pin.changed = lambda pin: self._system.pin_changed(self, pin)
             self._system.guard(self, self.model.start)
@@ -94,18 +98,26 @@ class Chip:
 class System:
     def __init__(self):
         self.scheduler = Scheduler()
+        self.schedulers = [self.scheduler]  # one for each group
         self.chips: list[Chip] = []
         # Called when a pin on one of the circuit's own nets changes what it does
         self.output: Callable[[Chip, Pin], None] = lambda chip, pin: None
         self._net_of: dict[int, DigitalNet] = {}  # by id() of the pin
         self._stale: set[int] = set()  # id() of digital nets to work out again
 
-    def add_chip(self, reference, make, pins: dict[str, Pin], least: float) -> Chip:
-        chip = Chip(self, reference, make, pins, least)
+    def add_group(self) -> Scheduler:
+        """A clock for chips that no net but a supply connects to those of another."""
+        self.schedulers.append(Scheduler())
+        return self.schedulers[-1]
+
+    def add_chip(self, reference, make, pins: dict[str, Pin], least: float, scheduler=None) -> Chip:
+        """`scheduler` is its group's, or else the first one."""
+        chip = Chip(self, reference, make, pins, least, scheduler or self.scheduler)
         self.chips.append(chip)
         return chip
 
     def add_net(self, net: DigitalNet) -> None:
+        net.scheduler = net.scheduler or self.scheduler
         for _, pin in net.pins:
             self._net_of[id(pin)] = net
             pin.peers = [other for _, other in net.pins if other is not pin]
@@ -122,7 +134,7 @@ class System:
         if id(net) in self._stale:
             return
         self._stale.add(id(net))
-        self.scheduler.at(self.scheduler.now, lambda: self._settle(net))
+        net.scheduler.at(net.scheduler.now, lambda: self._settle(net))
 
     def guard(self, chip: Chip, action: Callable[[], None]) -> None:
         """Run a model's code, naming the part if it fails."""

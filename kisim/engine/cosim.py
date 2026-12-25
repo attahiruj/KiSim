@@ -13,6 +13,7 @@ is always ngspice's, so that the scope sees every edge.
 
 from __future__ import annotations
 
+import bisect
 import collections
 import ctypes
 from collections.abc import Iterable
@@ -58,7 +59,10 @@ class Cosim:
         self._chips = {}
         self._own: dict[int, float | None] = {}  # supply volts that are the chip's own, by id()
         self._wiring = []  # each chip, its supply and ground nets, and pins on ngspice's nets
-        self._nets = {name: DigitalNet(name) for name in digital}
+        groups = _groups(self.components, circuit.ground)
+        clocks = {group: self._system.add_group() for group in dict.fromkeys(groups.values())}
+        self._clock_of = {key: clocks[group] for key, group in groups.items()}  # net, or UUID
+        self._nets = {name: DigitalNet(name, scheduler=self._clock_of[name]) for name in digital}
         self._rails: dict[str, float] = {}  # what each pull-up's supply was when last used
         self._heard: set[int] = set()  # sources of pins on ngspice's nets with more than one chip
         self._plain: set[int] = set()  # those with only chips and pull-ups there
@@ -94,8 +98,8 @@ class Cosim:
     def advance(self, time: float, step: float, volts: dict[str, float]) -> float:
         """ngspice has reached `time`, with the nets in `needs` at `volts`, and wants to go on by
         `step` seconds. Returns how far it may."""
-        scheduler = self._system.scheduler
-        scheduler.now = max(scheduler.now, time)
+        for scheduler in self._system.schedulers:
+            scheduler.now = max(scheduler.now, time)
         self._volts.update(volts)
         for chip, supply, ground, pins in self._wiring:
             low = self._volts[ground]
@@ -123,7 +127,7 @@ class Cosim:
                 step, self._after = SOON, step - SOON if plain else 0.0
             # With a change waiting, only finish the instant it happens at
             limit = self._pending[0][0] if self._pending else time + step
-            if scheduler.run_next(limit):
+            if self._run_chips(limit):
                 continue
             if not self._pending or self._pending[0][0] > time + near:
                 break
@@ -135,12 +139,22 @@ class Cosim:
 
     # --- Inside
 
+    def _run_chips(self, limit: float) -> bool:
+        """Run the chips up to `limit`, but only to the first event after which ngspice has a change
+        to a pin waiting. Whether there was one."""
+        for scheduler in self._system.schedulers:
+            while scheduler.run_next(limit):
+                if self._pending:
+                    return True
+        return False
+
     def _add_chip(self, i: int, component: Component, state: Any) -> None:
         kind, params = component.kind, component.params
         pins = kind.model_pins(params)
         chip = self._system.add_chip(
-            component.reference, lambda: kind.model(params), pins, kind.least_supply(params)
-        )
+            component.reference, lambda: kind.model(params), pins, kind.least_supply(params),
+            self._clock_of[component.uuid],
+        )  # fmt: skip
         chip.quantities = kind.sensed_now(state, params)
         self._chips[component.uuid] = (chip, component)
         nets = {}
@@ -179,11 +193,38 @@ class Cosim:
             for net in self._nets.values():
                 self._system.refresh(net)
 
-    def _output(self, _chip, pin: Pin) -> None:
+    def _output(self, chip, pin: Pin) -> None:
         up, down = self._numbers.get(id(pin), (None, None))
         if up is not None:  # None for a pin that is not connected
-            now = self._system.scheduler.now
-            self._pending += [(now, up, pin.up), (now, down, pin.down)]
+            now = chip.scheduler.now
+            # In order of time, as another group of chips may have got further already
+            for change in ((now, up, pin.up), (now, down, pin.down)):
+                bisect.insort(self._pending, change, key=lambda c: c[0])
+
+
+def _groups(components: list[Component], ground: str) -> dict[str, str]:
+    """Which parts may affect each other's signals: a name of its group for each part's UUID and
+    each of its nets. Supplies and ground connect none, but any part between two nets does."""
+    rails = {ground} | {
+        net
+        for c in components
+        if isinstance(c.kind, Chip)
+        for name, net in zip(c.params["wired"], c.nets)
+        if name not in c.params["signals"]
+    }
+    above: dict[str, str] = {}
+
+    def top(key: str) -> str:
+        while above.setdefault(key, key) != key:
+            key = above[key]
+        return key
+
+    for c in components:
+        for net in c.nets:
+            if net not in rails:
+                above[top(net)] = top(c.uuid)
+        top(c.uuid)
+    return {key: top(key) for key in list(above)}
 
 
 def _on(component: Component, nets: list[str]) -> frozenset[str]:

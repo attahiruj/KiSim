@@ -157,3 +157,45 @@ def test_restarting_starts_the_models_again(chip):
 def test_a_circuit_without_chips_is_left_as_it_was():
     engine = TransientEngine(model.build([_source(), _resistor("R1", 1000, "VCC")]), watch=[])
     assert engine._cosim is None
+
+
+def test_only_chips_that_affect_each_other_keep_step(chip):
+    """Over a net, or a part between two nets, but not by sharing a supply."""
+    engine = _run(
+        _source(),
+        _chip("U1", a="A", b="B"),
+        _chip("U2", a="B"),
+        _chip("U3", a="C"),
+        _chip("U4", a="D", b="E"),
+        _resistor("R1", 1000, "C", "D"),
+        _resistor("R2", 1000, "E", "VCC"),
+        _resistor("R3", 1000, "A"),
+    )
+    clocks = [c.scheduler for c in engine._cosim._system.chips]
+    assert clocks[0] is clocks[1] and clocks[2] is clocks[3]
+    assert clocks[0] is not clocks[2]
+
+
+def test_chips_apart_change_their_own_nets_each_on_time(chip):
+    """Whichever of them ran first, ngspice gets the changes of all in order."""
+    turn = iter((0.0, 13.7e-6))
+
+    def script(m):
+        late = next(turn)
+        for i in range(20):
+            m.after(1e-3 + late + i * 37.3e-6, lambda i=i: m.pin("A").drive(i % 2 == 0))
+
+    chip.script = script
+    nets = ("P", "Q")
+    diodes = [
+        part(f"D{n}", "", {"Role": "diode", "Vf": "0.7"}, ("1", "K", "GND"), ("2", "A", n))
+        for n in nets
+    ]
+    chips = [_chip(f"U{n}", a=n) for n in nets]
+    engine = _run(_source(), *chips, *diodes, seconds=0.003, watch=nets)
+    record = engine.capture.record(0)
+    for net, late in zip(nets, (0.0, 13.7e-6)):
+        volts, times = record.values[net], record.times
+        edges = [times[i] for i in range(len(volts) - 1) if abs(volts[i + 1] - volts[i]) > 0.3]
+        expected = [1e-3 + late + i * 37.3e-6 for i in range(1, 20)]
+        assert edges[-19:] == pytest.approx(expected, abs=2e-6)
