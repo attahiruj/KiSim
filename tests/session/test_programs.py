@@ -46,11 +46,13 @@ def test_the_field_names_the_program_and_a_choice_is_kept_at_stop(project):
 
     folder = app._file.parent
     inside = shutil.copy(CHECK, folder / "check.hex")
+    bad = folder / "bad.hex"
+    bad.write_text("not a program")
     app._view.start(app._parts)
     app._saved_at = _modified_time(app._file)  # as run() does
     try:
         with pytest.raises(FirmwareError):
-            app._programs.choose(uuid, EXAMPLE / "nightlight" / "nightlight.ino")
+            app._programs.choose(uuid, bad)
         assert app._programs.to_keep() == {}
         app._programs.choose(uuid, inside)
         assert program.path == inside

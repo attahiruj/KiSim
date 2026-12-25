@@ -14,6 +14,7 @@ from pathlib import Path
 
 from kisim.mcu.firmware import SUFFIXES, FirmwareError
 from kisim.mcu.program import Program
+from kisim.mcu.sketch import SUFFIX
 
 BACKGROUND = "#1e2226"
 SCREEN = "#0b0f12"
@@ -26,8 +27,9 @@ MOST_LINES = 5000  # kept in the serial monitor
 UPDATE_EVERY = 0.05  # seconds
 ENDINGS = {"New line": b"\n", "No line ending": b"", "CR and LF": b"\r\n"}
 HINT = (
-    "Choose a compiled program: .hex, .elf or .bin. In the Arduino IDE, Sketch > Export Compiled"
-    " Binary makes one beside the sketch. KiSim loads it again whenever it changes."
+    "Choose an Arduino sketch (.ino), which KiSim compiles if you have the Arduino IDE 2 or"
+    " arduino-cli, or a compiled program: .hex, .elf or .bin. KiSim loads it again whenever it"
+    " changes."
 )
 
 
@@ -162,6 +164,8 @@ class McuWindow:
         else:
             size = f"   {program.image.size:,} bytes" if program.image else ""
             file, state = f"{program.path.name}{size}", program.state
+            if program.compiling:
+                state = "Compiling\u2026"
             color = GOOD if state == "Running" else DIM
             if state.startswith(("Cannot", "Crashed")):
                 color = BAD
@@ -183,7 +187,7 @@ class McuWindow:
             initialdir=str(path.parent if path and path.parent.is_dir() else self._folder),
             initialfile=path.name if path and path.exists() else "",
             filetypes=[
-                ("Compiled programs", " ".join(f"*{s}" for s in SUFFIXES)),
+                ("Programs and sketches", " ".join(f"*{s}" for s in (*SUFFIXES, SUFFIX))),
                 ("All files", "*"),
             ],
         )

@@ -17,7 +17,27 @@ but does nothing, as the clock is a setting.
 
 ## Give it a program
 
-1. Compile your sketch. In the Arduino IDE: **Sketch > Export Compiled Binary**, which puts a
+Either load an Arduino sketch, which KiSim compiles with your own Arduino tools, or a compiled program.
+
+### A sketch
+
+1. Have the [Arduino IDE 2](https://www.arduino.cc/en/software) or `arduino-cli` installed, with the
+   "Arduino AVR Boards" package and the libraries your sketch uses.
+2. Click **Start / Stop**, click the microcontroller for its window, and then **Load program…**.
+3. Choose the `.ino` file. It must be in a folder with its name, as the Arduino IDE has it.
+
+Save the sketch in your editor and KiSim compiles it again and starts it. If it does not compile, the
+window says which line is wrong, and the program before it goes on.
+
+- It is compiled for the part on the sheet: an Uno, a Nano, or a Mega for the ATmega2560, and for the
+  clock in `KiSim.Clock`. For an ATtiny85, compile it yourself and load the `.hex` file.
+- A `sketch.yaml` is not used, as it could make the compiler run commands of a downloaded schematic.
+- If KiSim does not find `arduino-cli`, set the variable `KISIM_ARDUINO_CLI` to its path. An IDE that
+  is an AppImage keeps it out of reach, so install `arduino-cli` beside it.
+
+### A compiled program
+
+1. Compile it. In the Arduino IDE: **Sketch > Export Compiled Binary**, which puts a
    `.hex` file in a `build` folder beside the sketch. PlatformIO makes `.pio/build/<board>/firmware.hex`.
 2. Click **Start / Stop**. KiSim opens the window of a microcontroller that has no program yet.
 3. Click **Load program…** there and choose the `.hex`, `.elf` or `.bin` file. It runs at once.

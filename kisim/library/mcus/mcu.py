@@ -15,14 +15,17 @@ part.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from kisim.circuit.errors import ModelError
 from kisim.circuit.units import parse_value
 from kisim.library.chip import Chip
 from kisim.library.variant import Family, Variant
 from kisim.mcu.cpu import Cpu
-from kisim.mcu.firmware import Image
+from kisim.mcu.firmware import FirmwareError, Image
 from kisim.mcu.model import McuModel
 from kisim.mcu.program import Program
+from kisim.mcu.sketch import Build
 
 CLOCK_FIELD = "KiSim.Clock"
 FIRMWARE_FIELD = "KiSim.Firmware"
@@ -40,6 +43,11 @@ class Mcu(Chip, Family):
     def check(self, variant: Variant, image: Image) -> None:
         """Raise FirmwareError if a program is not for this part."""
         raise NotImplementedError(self.role)
+
+    def compiler(self, variant: Variant, hertz: float, path: Path) -> Build:
+        """Start to compile an Arduino sketch for this part. Raises FirmwareError if that cannot
+        be."""
+        raise FirmwareError("KiSim cannot compile sketches for this chip: load a .hex file")
 
     # --- What Mcu does with those
 
@@ -80,7 +88,10 @@ class Mcu(Chip, Family):
             "hertz": hertz,
             "pull_up": self.pull_up,
             "cpu": lambda: self.cpu(variant, hertz),
-            "program": Program(lambda image: self.check(variant, image)),
+            "program": Program(
+                lambda image: self.check(variant, image),
+                lambda path: self.compiler(variant, hertz, path),
+            ),
             "firmware": part.fields.get(FIRMWARE_FIELD, "").strip(),
             "about": variant.name,
         }

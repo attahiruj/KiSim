@@ -53,7 +53,7 @@ what to fix.
   sensors, thermistors and photoresistors, and of digital sensors that a microcontroller reads: DHT11,
   DHT22, BME280, BMP280, TMP102, LM75 and DS18B20.
 - **Run your own program** on an Arduino Uno or Nano, or an ATmega328P: click it during a run, load
-  the `.hex` file the Arduino IDE exports, and use its serial monitor. See
+  your sketch or a compiled `.hex` file, and use its serial monitor. See
   [docs/microcontrollers.md](https://github.com/attahiruj/KiSim/blob/main/docs/microcontrollers.md).
 - **See displays as they are**: character LCDs and OLEDs show their module on the sheet, with every
   dot your program draws. See

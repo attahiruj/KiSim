@@ -12,8 +12,9 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from kisim.mcu import firmware
+from kisim.mcu import firmware, sketch
 from kisim.mcu.firmware import FirmwareError, Image
+from kisim.mcu.sketch import Build
 
 SETTLED = 0.5  # seconds a file must stay as it is before it is read again
 MOST_SERIAL = 1000  # pieces of serial output kept for a window that is not looking
@@ -22,9 +23,13 @@ NO_PROGRAM = "No program"
 
 
 class Program:
-    def __init__(self, check: Callable[[Image], None]):
-        """`check` raises FirmwareError if an Image is not for this chip."""
-        self._check = check
+    def __init__(
+        self, check: Callable[[Image], None], compiler: Callable[[Path], Build] | None = None
+    ):
+        """`check` raises FirmwareError if an Image is not for this chip. `compiler` starts to
+        compile a sketch for it."""
+        self._check, self._compiler = check, compiler
+        self._build: Build | None = None
         self.path: Path | None = None
         self.image: Image | None = None
         self.loads = 0  # goes up with each program loaded, and each reset asked for
@@ -37,8 +42,18 @@ class Program:
 
     def load(self, path: Path) -> None:
         """Run the program in `path` from now on, and again whenever the file changes. Raises
-        FirmwareError, and keeps the program there is, if it cannot be used."""
+        FirmwareError, and keeps the program there is, if it cannot be used. A sketch is compiled
+        first: refresh() then runs it, or says in `error` why not."""
         stamp = _stamp(path)
+        if path.suffix.lower() == sketch.SUFFIX:
+            if self._compiler is None:
+                raise FirmwareError("KiSim cannot compile sketches for this chip: load a .hex file")
+            build = self._compiler(path)
+            self.close()
+            self._build = build
+            self.path, self._seen, self._changing, self.error = path, stamp, None, ""
+            return
+        self.close()
         image = firmware.read(path)
         self._check(image)
         self.path, self._seen, self._changing = path, stamp, None
@@ -51,6 +66,8 @@ class Program:
 
     def refresh(self, now: float | None = None) -> bool:
         """Load the file again if it changed and has settled. Whether anything came of that."""
+        if self._build is not None:
+            return self._finish_build()
         if self.path is None:
             return False
         now = time.monotonic() if now is None else now
@@ -69,6 +86,30 @@ class Program:
             self.error, self._seen, self._changing = str(error), stamp, None
         return True
 
+    @property
+    def compiling(self) -> bool:
+        return self._build is not None
+
+    def _finish_build(self) -> bool:
+        try:
+            compiled = self._build.poll()
+            if compiled is None:
+                return False
+            image = firmware.read(compiled)
+            self._check(image)
+            self.image, self.error = image, ""
+            self.loads += 1
+        except FirmwareError as error:
+            self.error = str(error)
+        self.close()
+        return True
+
+    def close(self) -> None:
+        """Give up on compiling, if it is."""
+        build, self._build = self._build, None
+        if build is not None:
+            build.close()
+
     def reset(self) -> None:
         """Start the program again, as the chip's reset pin does."""
         self.loads += 1
@@ -86,6 +127,8 @@ class Program:
 
 
 def _stamp(path: Path) -> tuple[int, int] | None:
+    if path.suffix.lower() == sketch.SUFFIX:
+        return sketch.stamp(path)
     try:
         stat = path.stat()
     except OSError:

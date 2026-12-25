@@ -93,6 +93,8 @@ class Programs:
             if program.error:
                 name = program.path.name if program.path else ""
                 return f"{component.reference}: cannot use {name}. Click it to see why"
+            if program.compiling and program.image is None:
+                return f"{component.reference}: compiling {program.path.name}\u2026"
             if program.image is None:
                 return f"{component.reference} has no program: click it to choose one"
             if program.state.startswith(("Cannot", "Crashed")):
@@ -109,6 +111,8 @@ class Programs:
         self._kept = dict(self._chosen)
 
     def close(self) -> None:
+        for component in self._parts.values():
+            component.params["program"].close()
         for window in self._windows.values():
             window.close()
         self._windows = {}

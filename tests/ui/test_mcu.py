@@ -47,7 +47,7 @@ def test_it_opens_when_asked_and_closing_only_hides_it(window):
 
 def test_the_program_and_what_is_wrong_with_it_show(window, tmp_path, monkeypatch):
     update(window)
-    assert window.status.startswith("No program\nChoose a compiled program")
+    assert window.status.startswith("No program\nChoose an Arduino sketch (.ino)")
 
     good = tmp_path / "blink.bin"
     good.write_bytes(b"1234")

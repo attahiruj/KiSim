@@ -88,7 +88,7 @@ kisim/
     protocols/         I2C, SPI, 1-Wire and register maps, for a model to plug in
   engine/              solvers: DC steady states, and real-time transients (ngspice)
     cosim.py           runs chips' models beside ngspice, on one clock
-  mcu/                 microcontrollers: program files, and the processors that run them
+  mcu/                 microcontrollers: program files, sketches, and the processors that run them
   native.py            finds KiSim's compiled code, if any
   scope/               the oscilloscope's recording, trigger, measurements and settings
   kicad/               reading the schematic and drawing on it, and adding KiSim's library

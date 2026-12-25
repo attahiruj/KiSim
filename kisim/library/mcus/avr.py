@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from kisim.library.mcus.mcu import Mcu
 from kisim.library.variant import Variant
-from kisim.mcu import avr
+from kisim.mcu import avr, sketch
 
 LIB = "MCU_Microchip_ATmega"
 MODULE = "MCU_Module"
@@ -22,13 +22,14 @@ MEGA328 = {
     "analog": {**{f"PC{i}": i for i in range(6)}, "ADC6": 6, "ADC7": 7},
     "jobs": {"SDA": "PC4", "SCL": "PC5", "SCK": "PB5", "MOSI": "PB3", "MISO": "PB4",
              "RXD0": "PD0", "TXD0": "PD1"},
+    "board": "arduino:avr:uno",  # what the Arduino IDE compiles a sketch for
 }  # fmt: skip
 
 # The ATtiny85 has no I2C, SPI or serial port as such. Programs move its pins themselves, or with
-# its USI, which simavr does
+# its USI, which simavr does. The Arduino IDE knows it only with someone else's boards added
 TINY85 = {
     "core": "attiny85", "flash": 8 * 1024, "architecture": 25, "hertz": 8e6,
-    "analog": {"PB2": 1, "PB4": 2, "PB3": 3}, "jobs": {},
+    "analog": {"PB2": 1, "PB4": 2, "PB3": 3}, "jobs": {}, "board": None,
 }  # fmt: skip
 MEGA2560 = {
     "core": "atmega2560", "flash": 256 * 1024, "architecture": 6, "hertz": 16e6,
@@ -36,6 +37,7 @@ MEGA2560 = {
     "jobs": {"SDA": "PD1", "SCL": "PD0", "SCK": "PB1", "MOSI": "PB2", "MISO": "PB3",
              "RXD0": "PE0", "TXD0": "PE1", "RXD1": "PD2", "TXD1": "PD3",
              "RXD2": "PH0", "TXD2": "PH1", "RXD3": "PJ0", "TXD3": "PJ1"},
+    "board": "arduino:avr:mega",
 }  # fmt: skip
 
 
@@ -90,7 +92,8 @@ class AvrFamily(Mcu):
         ),
         Variant(
             "Arduino Nano", {f"{MODULE}:Arduino_Nano_v3.x", f"{MODULE}:Arduino_Nano_v2.x"},
-            pins=_arduino((("ADC6", "A6"), ("ADC7", "A7"))), feeds=((("3V3",), 3.3),), **_BOARD,
+            pins=_arduino((("ADC6", "A6"), ("ADC7", "A7"))), feeds=((("3V3",), 3.3),),
+            **{**_BOARD, "board": "arduino:avr:nano"},
         ),
     )  # fmt: skip
 
@@ -99,6 +102,12 @@ class AvrFamily(Mcu):
 
     def cpu(self, variant, hertz):
         return avr.Avr(variant["core"], hertz, variant["analog"], variant["jobs"])
+
+    def compiler(self, variant, hertz, path):
+        if variant["board"] is None:
+            return super().compiler(variant, hertz, path)
+        clock = {} if hertz == variant["hertz"] else {"build.f_cpu": f"{round(hertz)}L"}
+        return sketch.Build(path, variant["board"], clock)
 
     def check(self, variant, image):
         avr.check(image, variant["flash"], variant["architecture"])
