@@ -22,7 +22,7 @@
       "mpn": "",
       "net_names": "",
       "ref_des": "",
-      "sch_revision": "1",
+      "sch_revision": "2",
       "sections": ""
     },
     "layer_pairs": [],
@@ -488,7 +488,7 @@
       {
         "filename": "display_stress.kicad_sch",
         "name": "display_stress",
-        "uuid": "591144b0-8215-44ab-a515-8c41f08d2dd2"
+        "uuid": "5075e5c5-f841-42ed-a827-cd9065346135"
       }
     ],
     "used_designators": "#PWR2,D2,SC1,TP1-3",
@@ -496,7 +496,7 @@
   },
   "sheets": [
     [
-      "591144b0-8215-44ab-a515-8c41f08d2dd2",
+      "5075e5c5-f841-42ed-a827-cd9065346135",
       "display_stress"
     ]
   ],
