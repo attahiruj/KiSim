@@ -223,7 +223,7 @@ KiSim also reads part models from a folder of your own, at each Start:
 | macOS | `~/Library/Application Support/kisim/models` |
 
 Each `.py` file there is one model, written just as KiSim's own are (see
-[development.md](development.md#adding-a-part)). To check one before using it, run
+[models.md](models.md)). To check one before using it, run
 `kisim check-model my_sensor.py`, from the [PyPI package](../README.md#other-ways-to-install).
 A file with a mistake is left out, and the warning icon at the bottom right of the KiCad window
 says why once the run ends.

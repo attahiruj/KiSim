@@ -75,9 +75,6 @@ def read(path: Path, known: dict[str, Kind] | None = None) -> list[Kind]:
         names = [variant.name.lower() for variant in extended.variants]
         repeated = sorted({name for name in names if names.count(name) > 1})
         found = [f"there is already a {name}" for name in repeated] or checks.problems(extended)
-        for variant in more:
-            if not variant.stock:  # a row without a symbol is only reached by KiSim.Part
-                found += checks.variant_problems(extended, variant)
         problems += [f"{role}: {problem}" for problem in found]
         if not found:
             kinds.append(extended)

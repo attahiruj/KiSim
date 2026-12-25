@@ -94,7 +94,9 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 - [docs/oscilloscope.md](https://github.com/attahiruj/KiSim/blob/main/docs/oscilloscope.md): every scope control, gesture and key
 - [docs/microcontrollers.md](https://github.com/attahiruj/KiSim/blob/main/docs/microcontrollers.md): Arduino and AVR programs, the serial monitor, what is simulated
 - [docs/parts.md](https://github.com/attahiruj/KiSim/blob/main/docs/parts.md): clickable parts, probes, supported symbols and KiSim's fields
-- [docs/development.md](https://github.com/attahiruj/KiSim/blob/main/docs/development.md): tests, code layout, adding a part, examples
+- [docs/development.md](https://github.com/attahiruj/KiSim/blob/main/docs/development.md): tests, code layout, examples
+- [docs/models.md](https://github.com/attahiruj/KiSim/blob/main/docs/models.md): add a part of your own, from one row of data to a sensor on I2C
+- [CONTRIBUTING.md](https://github.com/attahiruj/KiSim/blob/main/CONTRIBUTING.md): how to help
 
 ## License
 

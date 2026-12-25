@@ -41,11 +41,15 @@ def problems(kind: Kind) -> list[str]:
     ]
     if found:
         return found
-    for symbol in sorted(kind.stock):
+    if isinstance(kind, Family):  # rows without a symbol are only reached by KiSim.Part
+        for variant in kind.variants:
+            if not variant.stock:
+                found += variant_problems(kind, variant)
+    for symbol in sorted(kind.stock) or ([] if isinstance(kind, Family) else [""]):
         try:
             _exercise(kind, *example(kind, symbol))
         except Exception as error:  # noqa: BLE001 - whatever a model raises is its problem
-            found.append(f"{symbol}: {type(error).__name__}: {error}")
+            found.append(f"{symbol or kind.role}: {type(error).__name__}: {error}")
     return found
 
 
