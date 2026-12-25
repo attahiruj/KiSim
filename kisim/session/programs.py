@@ -70,6 +70,9 @@ class Programs:
             if not self._chosen[uuid]:
                 self.show(uuid)  # nothing to run yet, so ask for it
 
+    def __contains__(self, uuid) -> bool:
+        return uuid in self._parts
+
     def show(self, uuid: str) -> None:
         """Open a microcontroller's window, if that part is one."""
         if uuid in self._windows:

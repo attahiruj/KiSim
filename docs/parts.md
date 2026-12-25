@@ -65,11 +65,11 @@ across the screen.
 | DHT11, DHT22 | 1 °C or 1 %. Click the sensor to choose which | The part's own range |
 | Photoresistor | 1 lux | The part's own range |
 
-- **Click − or +** to step the setting by 1. For a bigger change, type it. Rapid taps each count. A button turns grey at its limit.
-- **Click the setting** to read the part's values.
-- **Double-click the setting** to type a number. The unit stands beside the field and the limits
-  below it, so there is no unit to type. Up, Down and the mouse wheel step it, Enter sets it and
-  Esc cancels.
+- **Click − or +** to step the setting by 1. Rapid taps each count. A button turns grey at its limit.
+- **Double-click the setting** to type a number: KiCad's own field editor opens, with the limits
+  beside the number. It takes a plain number, as the unit is a text of its own on the sheet. One
+  that cannot be used is explained in KiSim's window, and the old one comes back.
+- **Click the setting** or the part to read the part's values.
 
 All of this changes only the run, not the sheet: **Restart**
 puts every setting back to the schematic's, and **Stop** takes the buttons away.
@@ -79,20 +79,24 @@ you press play.
 
 ### Double clicks and KiCad's Properties
 
-During a run, a double click on a part or its buttons does not open KiCad's Properties or field
-editor. After a click, KiSim keeps the part from taking clicks in KiCad for half a second, and
-counts any further quick clicks itself. So:
+A double click opens KiCad's own editor or Properties, as ever, except on what takes clicks during
+a run: − and +, push buttons, switches, fuses, potentiometers and sensors of two quantities. There
+each click counts, however quick. KiSim keeps them from KiCad for half a second after a click, and
+counts further quick clicks itself. So:
 
-- Clicking a part does not leave it selected. To open its Properties, right-click it.
-- A part may show KiCad's shading for locked parts for a moment after a click.
-- A double click on a part's name or value text still opens KiCad's editor for that text.
-- Two clicks within about a seventh of a second can still be too quick, as KiCad may open its
-  editor before KiSim hears of the first. Close it to go on: KiSim's window says so while it waits.
-- With **Locked items** ticked in KiCad's Selection Filter, a double click on a part still opens
-  its Properties.
+- To open the Properties of one of those, right-click it.
+- It may show KiCad's shading for locked parts for a moment after a click.
+- Two clicks on one within about a seventh of a second can still be too quick, as KiCad may open
+  its editor before KiSim hears of the first. Close it to go on: KiSim's window says so.
+- With **Locked items** ticked in KiCad's Selection Filter, a double click on one still opens its
+  Properties.
 
-KiSim counts quick clicks and double clicks on Linux only. Elsewhere, wait half a second between
-clicks, and use − and + rather than typing.
+KiCad keeps what you change in its editors during a run in its history, together with KiSim's
+drawings on that part. So after Stop, **Undo** can bring those drawings back. The
+next Start and Stop clears them.
+
+The circuit goes on while KiCad's editor is open, but the sheet shows it only once that is closed.
+KiSim counts quick clicks on Linux only. Elsewhere, wait half a second between clicks.
 
 ## Probes
 

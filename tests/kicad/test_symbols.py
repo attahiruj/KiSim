@@ -209,7 +209,8 @@ def _relative(instance, field):
 def test_beside_an_upright_part_the_buttons_stack_with_plus_on_top(orientation):
     instance = _instance(*BATTERY, fields=[("BT1", 3.81, 0)], orientation=orientation)
     _, fields, boxes = _controls(instance)
-    assert [fields[r].text.text for r in ("minus", "setting", "plus")] == ["\u2212", "9 V", "+"]
+    texts = {role: field.text.text for role, field in fields.items()}
+    assert texts == {"minus": "\u2212", "setting": "9", "unit": "V", "plus": "+"}
     assert all(symbols.parse_control(f.name)[0] == "uuid-V1" for f in fields.values())
     assert len(boxes) == 2
     minus, setting, plus = (_relative(instance, fields[r]) for r in ("minus", "setting", "plus"))
@@ -217,7 +218,8 @@ def test_beside_an_upright_part_the_buttons_stack_with_plus_on_top(orientation):
     if turned:  # now lying across the screen: a row below or above, minus on the left
         assert minus[1] == setting[1] == plus[1] and minus[0] < setting[0] < plus[0]
     else:  # a column on the side away from its reference
-        assert minus[0] == setting[0] == plus[0] and plus[1] < setting[1] < minus[1]
+        assert minus[0] == plus[0] and plus[1] < setting[1] < minus[1]
+        assert setting[0] < plus[0] < _relative(instance, fields["unit"])[0]
         assert setting[0] < -2.0 * MM
     # Upright on screen, like readouts
     for field in fields.values():
@@ -244,13 +246,14 @@ def test_the_buttons_stay_put_as_the_setting_changes_and_are_grey_at_an_end():
         instance.id.value = "uuid-V1"
         _, fields = symbols.with_controls(instance, instance.definition, setting, 9, ends)
         colors = [round(f.text.attributes.color.r * 255) for f in fields]
-        return [_relative(instance, f) for f in fields], colors
+        buttons = [f for f in fields if symbols.parse_control(f.name)[1] in ("minus", "plus")]
+        return [_relative(instance, f) for f in buttons], colors
 
     short, colors = place("0 lx", (True, False))
     grey, blue = symbols.SPENT_COLOR[0], symbols.READOUT_COLOR[0]
-    assert colors == [grey, blue, blue]
+    assert colors == [grey, blue, blue, blue]
     long, colors = place("100000 lx", (False, True))
-    assert short == long and colors == [blue, blue, grey]
+    assert short == long and colors == [blue, blue, blue, grey]
 
 
 def test_control_names_round_trip_and_other_fields_are_not_controls():

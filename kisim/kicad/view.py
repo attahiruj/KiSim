@@ -18,10 +18,13 @@ a second commit, as a second client, on the symbols with buttons, and drops it a
 puts them back as they were, buttons included, and indexes them. The second commit must always
 be dropped before the first, or dropping it would bring the buttons back.
 
+The setting's number is a field too, so a double click opens KiCad's own editor for it. typed()
+finds what was typed there.
+
 The same index is how a double click on a button is kept from opening its field's editor: after
 a click, shield() has KiCad index the part without its buttons and fields, then puts them back
 unindexed, so they show but take no clicks. unshield() makes them clickable again. A double click
-on the part itself is kept from opening its Properties by lock(), as KiCad selects nothing on a
+on a part that is clicked, such as a switch, is kept from opening its Properties by lock(), as KiCad selects nothing on a
 locked part, though it still selects its fields.
 
 If KiSim's commit is lost, its later changes land in the document as ordinary edits. Stop
@@ -53,6 +56,8 @@ class View:
         }
         self._drawn = list(self._components)  # UUIDs of the symbols KiSim draws on
         self._shown: dict[str, dict] = {}  # drawn symbol's UUID to the values on the canvas
+        self._typed: dict[str, str] = {}  # see typed()
+        self._titles: dict[str, str] = {}  # part's UUID by the name of its setting's field
         self._originals: dict[str, SchematicSymbol] = {}  # each definition as it was at Start
         self._commit = None
         # The symbols as the user left them, once Stop has dropped the commit and until it is done
@@ -69,7 +74,7 @@ class View:
         self._second = None
         self._ahead, self._bare = {}, []
         self._touched, self._locked = [], set()
-        self._shown = {}
+        self._shown, self._typed = {}, {}
         initial = initial or {}
         self._commit = self._schematic.begin_commit()
         try:
@@ -193,11 +198,44 @@ class View:
         items = self._fetch([uuid])
         if not items:
             return  # deleted during the run; show it again if they undo that
+        self._note_typed(items[0])
+        if uuid in self._typed:
+            return  # drawing over it would lose it; the caller takes it first
         if not self._dress(items[0], values):
             return
         link.update_items(self._schematic, items)
         self._shown[uuid] = wanted
         self._ahead.pop(uuid, None)  # that was how it looked before
+
+    def typed(self, look: bool = True) -> dict[str, str]:
+        """The settings the user has changed in KiCad itself, in its field editor or Properties
+        panel, as the text that is there now, by the part's UUID. Each is given once, and the
+        part is then redrawn by the next show(). Without `look`, only those already noticed."""
+        if look and not self._bare:
+            adjustable = [u for u in self._shown if self._components[u].kind.adjustable]
+            for symbol in self._fetch(adjustable):
+                self._note_typed(symbol)
+        found, self._typed = self._typed, {}
+        return found
+
+    def _note_typed(self, symbol: SchematicSymbolInstance) -> None:
+        uuid = symbol.id.value
+        shown = self._shown.get(uuid)
+        if not shown or not shown["setting"]:
+            return
+        number, _, unit = shown["setting"][0].partition(" ")
+        texts = {
+            found[1]: field.text.text
+            for field in symbol.proto.user_fields
+            if (found := self._parse(field.name)) and found[0] == uuid
+        }
+        if texts.get("setting", number) != number:
+            self._typed[uuid] = texts["setting"]
+        elif texts.get("unit", unit) != unit:
+            self._typed[uuid] = texts["unit"]  # the wrong text of the two, but clear enough
+        else:
+            return
+        shown["setting"] = None  # what is there is not KiSim's, so have it redrawn
 
     def stop(self) -> None:
         """Restore the schematic, keeping anything the user did to the symbols. If KiCad is busy
@@ -251,11 +289,17 @@ class View:
     def control(self, name: str | None) -> tuple[str, int] | None:
         """For the name of a clicked field, the UUID of the part whose button or setting it is,
         and the steps to take: -1 for −, 1 for +, 0 for the setting. None for any other."""
-        found = symbols.parse_control(name or "")
+        found = self._parse(name or "")
         if found is None or found[0] not in self._components:
             return None
         uuid, role = found
-        return uuid, {"minus": -1, "setting": 0, "plus": 1}[role]
+        return uuid, {"minus": -1, "setting": 0, "unit": 0, "plus": 1}[role]
+
+    def _parse(self, name: str) -> tuple[str, str] | None:
+        """The part's UUID and the role of one of KiSim's fields, or None for another's."""
+        if name in self._titles:
+            return self._titles[name], "setting"
+        return symbols.parse_control(name)
 
     def _dress(self, symbol: SchematicSymbolInstance, values: dict) -> bool:
         """Give `symbol` its drawing, readout and buttons for `values`. Whether it changed."""
@@ -263,8 +307,12 @@ class View:
         component = self._components[symbol.id.value]
         if component.kind.adjustable:
             setting, room, ends = _setting(component, values)
+            state = values.get("input", component.kind.initial_input(component.params))
+            quantity = component.kind.quantity(state, component.params)
+            title = f"{component.reference} {quantity.name}, {quantity.limits()}"
+            self._titles[symbols.TITLE_PREFIX + title] = component.uuid
             new, fields = symbols.with_controls(
-                symbol, new or symbol.definition.proto, setting, room, ends
+                symbol, new or symbol.definition.proto, setting, room, ends, title
             )
             symbols.without_controls(symbol.proto)
             for field in fields:
@@ -322,7 +370,7 @@ def remove_leftover_controls(schematic: Schematic) -> int:
     or a lost commit left behind. Gives how many symbols it cleaned."""
     dirty = []
     for symbol in schematic.get_symbols():
-        fields = any(symbols.parse_control(field.name) for field in symbol.proto.user_fields)
+        fields = any(symbols.is_control(field.name) for field in symbol.proto.user_fields)
         drawn = symbols.without_kisim_marks(symbol.definition.proto)
         if not fields and drawn is None:
             continue

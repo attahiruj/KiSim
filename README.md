@@ -85,7 +85,7 @@ Each one is a project in `examples/`, with notes on the sheet saying what to cli
 - Models are simple: lamps and buzzers are fixed resistances, and MOSFETs have no body diode.
 - Wiring and value changes on the sheet during a run take effect at the next Start.
 - Microcontrollers need compiled code, which KiSim's packages have for Linux on x86-64.
-- Quick clicks, and double-clicking a value to type one, work on Linux only.
+- Quick clicks work on Linux only.
 
 ## More
 

@@ -163,50 +163,32 @@ def test_rapid_taps_each_step_the_value_without_reaching_kicad(kicad, monkeypatc
         app._write_state(running=False)
 
 
-def test_a_double_click_on_the_value_lets_it_be_typed(kicad, monkeypatch):
+def test_kicad_keeps_what_kisim_does_nothing_with(kicad, monkeypatch):
+    """A setting or a plain part stays selected and unlocked, so a double click opens KiCad's
+    editor. Values that change by themselves are still followed."""
     from kisim.kicad import symbols
 
     schematic = kicad.get_schematic()
-    monkeypatch.setattr(schematic, "clear_selection", lambda: None)  # not in headless mode
+    cleared = []
+    monkeypatch.setattr(schematic, "clear_selection", lambda: cleared.append(1))
     monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
-    opened = []
-
-    class Entry:
-        open = True
-
-        def __init__(self, _root, title, quantity, value, on_enter, at=None):
-            opened.append((title, quantity.text(value), quantity.limits()))
-            self.enter = on_enter
-
-        def close(self):
-            self.open = False
-
-    monkeypatch.setattr("kisim.session.app.ValueEntry", Entry)
     app = App(schematic)
-    app._root = object()
-    v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
+    ids = {s.reference: s.id.value for s in schematic.get_symbols()}
     app._view.start(app._parts)
-    selected = [symbols.control_name(v1, "setting")]
-    _select(monkeypatch, lambda _s: selected.pop() if selected else None)
     try:
-        app._tick()
-        assert not opened  # one click only reads the part
-        app._taps.taps = 1
-        app._tick()
-        app._taps.taps = 1  # a triple click opens no second one
-        app._tick()
-        assert opened == [("V1: voltage", "5 V", "0 to 20 V")]
-        app._entry.enter(7.5)
-        app._tick()
-        assert app._inputs[v1] == 7.5
-        assert app._parts[v1]["v"] == pytest.approx(7.5)
-        texts = [
-            f.text.text
-            for s in schematic.get_symbols()
-            for f in s.proto.user_fields
-            if f.name == symbols.control_name(v1, "setting")
-        ]
-        assert texts == ["7.5 V"]
+        for clicked, name in (
+            (symbols.control_name(ids["V1"], "setting"), "V1"),
+            (symbols.control_name(ids["V1"], "unit"), "V1"),
+            (ids["R1"], "R1"),
+        ):
+            _select(monkeypatch, lambda _s, clicked=clicked: clicked)
+            app._tick()
+            assert app.probe_reading().startswith(f"{name}: ")
+            assert app._taps is None and not app._view._locked and not cleared
+            app._busy_since = 1.0  # KiCad's editor is open
+            said = "V1: type its voltage,\n0 to 20 V" if name == "V1" else "KiCad has a window open"
+            assert app._message(False).startswith(said)
+            app._busy_since = None
     finally:
         app._view.stop()
         app._write_state(running=False)
@@ -273,10 +255,10 @@ def test_quick_clicks_on_parts_count_and_never_reach_kicad(kicad, monkeypatch):
         tick()
         assert app._inputs[sw1] is True
 
-        tick(r1)  # another part at once: it is read, and SW1 is let go
-        assert app._view._locked == {r1}
+        tick(r1)  # another part at once: it is read, and left to KiCad
+        assert app._view._locked == {sw1}
         assert app.probe_reading().startswith("R1: ")
-        app._taps.taps, app._taps.over = 1, True
+        app._taps.over = True  # as the pointer has left SW1
         tick()
         assert app._view._locked == set() and app._taps is None
 
@@ -573,3 +555,51 @@ def test_nothing_is_redrawn_in_the_middle_of_a_click(monkeypatch):
     assert at(102, True) and not at(102.5, True)  # held: the display goes on
     app._taps = object()
     assert not at(103, True)  # KiSim counts these itself
+
+
+def test_a_setting_typed_in_kicads_own_editor_counts_and_is_stepped_from(kicad, monkeypatch):
+    from kisim.kicad import symbols
+
+    schematic = kicad.get_schematic()
+    monkeypatch.setattr(schematic, "clear_selection", lambda: None)
+    monkeypatch.setattr("kisim.session.app.Taps", _NoTaps)
+    monkeypatch.setattr("kisim.session.app.LOOK_EVERY", 0.0)
+    app = App(schematic)
+    app._saved_at = app._file.stat().st_mtime_ns
+    v1 = next(s for s in schematic.get_symbols() if s.reference == "V1").id.value
+    app._view.start(app._parts)
+    selected = [None]
+    _select(monkeypatch, lambda _s: selected[0])
+
+    def field(role):
+        [symbol] = app._view._fetch([v1])
+        fields = symbol.proto.user_fields
+        return symbol, next(f for f in fields if app._view._parse(f.name) == (v1, role))
+
+    def in_kicad(text, role="setting"):
+        symbol, found = field(role)
+        found.text.text = text
+        schematic.update_items([symbol])
+
+    try:
+        in_kicad("12")
+        app._tick()
+        assert app._inputs[v1] == 12 and app._parts[v1]["v"] == pytest.approx(12)
+        in_kicad("7")
+        selected[0] = symbols.control_name(v1, "minus")  # clicked before KiSim has looked
+        app._tick()
+        selected[0] = None
+        assert app._inputs[v1] == 6
+        app._tick()
+        for wrong, role in (("999", "setting"), ("kg", "unit"), ("999", "setting")):
+            in_kicad(wrong, role)
+            app._tick()
+            app._tick()
+            assert app._inputs[v1] == 6
+            assert "V1: " in app._message(False)
+            assert (field("setting")[1].text.text, field("unit")[1].text.text) == ("6", "V")
+        assert "V1: It must be from 0 to 20 V" in app._message(False)
+    finally:
+        app._view.stop()
+        app._write_state(running=False)
+    assert not schematic.is_document_modified()

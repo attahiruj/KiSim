@@ -185,7 +185,7 @@ def during_a_run(instance) -> list[Thing]:
             x, y = item.text.position.x_nm / MM, item.text.position.y_nm / MM
             half = symbols.BUTTON / MM / 2
             wide = max(len(item.text.text) * SIZE * symbols.GLYPH_WIDTH / 2, half)
-            high = SIZE / 2 if "setting" in item.name else half
+            high = SIZE / 2 if symbols.parse_control(item.name)[1] in ("setting", "unit") else half
             box = (x - wide, y - high, x + wide, y + high)
             found.append(Thing(f"{name}'s buttons", box, name))
     return found

@@ -13,6 +13,7 @@ from pathlib import Path
 from kipy.errors import ApiError, ConnectionError
 
 from kisim.circuit import convert, model, units
+from kisim.circuit.quantity import Quantity
 from kisim.engine import Engine, EngineError
 from kisim.engine.cosim import has_chips
 from kisim.engine.ngspice import initial_inputs
@@ -24,7 +25,6 @@ from kisim.scope import settings as scope_settings
 from kisim.scope.analysis import DIVISIONS_X
 from kisim.session import run_settings, state
 from kisim.session.programs import Programs
-from kisim.ui.entry import ValueEntry
 from kisim.ui.panel import Panel
 from kisim.ui.scope import ScopeWindow
 from kisim.ui.taps import NEAR, Mouse, Taps
@@ -50,6 +50,8 @@ BETWEEN_PRESSES = 0.08  # seconds it is up in between
 READY = "Ready: press \u25b6 to start"  # shown while a run started paused waits
 PAUSED = "Paused: press \u25b6 to go on"
 BUSY = "KiCad has a window open.\nClose it to use the parts again."
+LOOK_EVERY = 0.3  # seconds between looks for a setting typed into KiCad's own editor
+REFUSED_FOR = 6.0  # seconds to say what was wrong with one
 BUSY_AFTER = 1.0  # seconds of KiCad refusing before saying so; a drag may take as long
 
 
@@ -130,7 +132,9 @@ class App:
         self._right_at = (0, 0)  # where on the screen that was
         self._left_since: tuple[float, bool] | None = None  # see _after_menu()
         self._root = None  # the panel's Tk root, once there is one
-        self._entry: ValueEntry | None = None  # where a part's value is being typed
+        self._setting: str | None = None  # the part whose setting was clicked last, if it was
+        self._looked_at = 0.0  # when KiCad was last asked for settings typed there
+        self._refused = ("", 0.0)  # what was wrong with one, and until when to say so
         self._quick_until = 0.0
 
     def run(self) -> None:
@@ -219,9 +223,15 @@ class App:
             self._left_since = None
         elif clicked is not None:
             clicked = self._after_menu(clicked)
-        body = clicked in self._components and clicked != self._left_alone
+        part = clicked if clicked != self._left_alone else None
         control = self._view.control(clicked)
-        if body:
+        if clicked is not None:
+            self._setting = control[0] if control and not control[1] else None
+        if self._setting:
+            self._probed = self._setting
+        # KiCad keeps what KiSim does nothing with: it stays selected, its text can be changed in
+        # the Properties panel, and a double click opens KiCad's editor
+        if self._takes_clicks(part):
             new = self._count_taps(clicked, BODY)
             # Lock it before all else: a second click a tenth of a second later must not open its
             # Properties. Then clear the selection, so that clicking it again registers
@@ -229,13 +239,14 @@ class App:
             self._schematic.clear_selection()
             if new:
                 self._acted = True
-                if clicked in self._scopes:
-                    self._scopes[clicked].show()
-                self._programs.show(clicked)
-                if self._takes_clicks(clicked):
-                    self._click(clicked)
-        elif control is not None:
-            # One of an adjustable part's buttons, or its setting, which probes it
+                self._click(clicked)
+        elif part in self._scopes or part in self._programs:
+            self._schematic.clear_selection()  # so that clicking it again registers
+            if part in self._scopes:
+                self._scopes[part].show()
+            self._programs.show(part)
+        elif control is not None and control[1]:
+            # One of an adjustable part's buttons
             uuid, steps = control
             new = self._count_taps(uuid, steps)
             self._schematic.clear_selection()
@@ -252,6 +263,7 @@ class App:
             self._solve()  # values change by themselves over time
         if self._is_clicking():
             return  # the next tick, moments later, redraws
+        self._take_typed(time.monotonic() - self._looked_at > LOOK_EVERY)
         if self._circuit.timed:
             self._engine.capture.keep = max(
                 [scope.history() for scope in self._scopes.values()] + [SHORTEST_HISTORY]
@@ -314,9 +326,6 @@ class App:
             taps.close()
             if (before[0], before[1] == BODY) != (uuid, what == BODY):
                 self._release(*before)
-        if self._entry is not None:
-            self._entry.close()
-            self._entry = None
         return True
 
     def _release(self, uuid: str, what: int | str) -> None:
@@ -326,7 +335,7 @@ class App:
         else:
             self._view.unshield(uuid)
 
-    def _takes_clicks(self, uuid: str) -> bool:
+    def _takes_clicks(self, uuid: str | None) -> bool:
         return uuid in self._inputs and self._components[uuid].kind.clickable
 
     def _click(self, uuid: str, times: int = 1) -> None:
@@ -377,43 +386,50 @@ class App:
         count = self._taps.take()
         if count:
             if steps == BODY:
-                if self._takes_clicks(uuid):
-                    self._click(uuid, count)
-            elif steps:
+                self._click(uuid, count)
+            else:
                 self._adjust(uuid, steps * count)
-            elif self._entry is None or not self._entry.open:
-                self._edit(uuid)  # a double click on the value
         if over:
             self._release(uuid, steps)
             self._taps = self._tapped = None
 
     def _adjust(self, uuid: str, steps: int) -> None:
         """Step an adjustable part's setting, and show it at once, even between redraws."""
-        if not steps:
-            return
+        self._take_typed()  # so that the step is from there
         component = self._components[uuid]
         self._inputs[uuid] = component.kind.adjust(self._inputs[uuid], steps, component.params)
         self._changed(uuid)
         self._view.show(uuid, self._parts[uuid])
-
-    def _edit(self, uuid: str) -> None:
-        """Let an adjustable part's setting be typed, in a small window at the pointer."""
-        if self._root is None:
-            return
-        component = self._components[uuid]
-        quantity = component.kind.quantity(self._inputs[uuid], component.params)
-        mouse = self._mouse.read()
-        self._entry = ValueEntry(
-            self._root, f"{component.reference}: {quantity.name}", quantity,
-            component.kind.value(self._inputs[uuid], component.params),
-            lambda value: self._typed(uuid, value), at=mouse[:2] if mouse else None,
-        )  # fmt: skip
 
     def _typed(self, uuid: str, value: float) -> None:
         """Set a part's setting to a value that was typed."""
         component = self._components[uuid]
         self._inputs[uuid] = component.kind.with_value(self._inputs[uuid], value, component.params)
         self._changed(uuid)  # the next tick shows it
+
+    def _quantity(self, uuid: str) -> Quantity:
+        """What an adjustable part's buttons and setting are for."""
+        component = self._components[uuid]
+        return component.kind.quantity(self._inputs[uuid], component.params)
+
+    def _take_typed(self, look: bool = True) -> None:
+        """Use the settings that were typed into KiCad's own field editor or Properties panel."""
+        found = self._view.typed(look)
+        if look:
+            # Only now: while its editor is open KiCad refuses this, though it still tells what is
+            # selected, so every tick must ask for KiSim to know
+            self._looked_at = time.monotonic()
+        for uuid, text in found.items():
+            component, quantity = self._components[uuid], self._quantity(uuid)
+            # Its unit, as it stands beside the number
+            unit = quantity.shown(component.kind.value(self._inputs[uuid], component.params))[1]
+            try:
+                value = quantity.read(text, unit)
+            except ValueError as error:
+                message = f"{component.reference}: {error}"
+                self._refused = (message, time.monotonic() + REFUSED_FOR)
+            else:
+                self._typed(uuid, value)
 
     def _wait(self) -> None:
         """Sleep until the next tick, which comes sooner after a mouse click."""
@@ -503,8 +519,14 @@ class App:
 
     def _message(self, paused: bool) -> str:
         """What the floating window says under its icons."""
+        if self._busy_since and self._setting:
+            quantity = self._quantity(self._setting)  # KiCad's editor for it is open
+            name = self._components[self._setting].reference
+            return f"{name}: type its {quantity.name},\n{quantity.limits()}"
         if self._busy_since and time.monotonic() - self._busy_since > BUSY_AFTER:
             return BUSY
+        if time.monotonic() < self._refused[1]:
+            return self._refused[0]
         text = self._failure or self.probe_reading() or self._programs.notice()
         if not paused:
             return text

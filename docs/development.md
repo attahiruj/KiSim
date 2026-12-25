@@ -93,7 +93,6 @@ kisim/
     panel.py           the floating window, with its settings
     scope.py           the oscilloscope's window
     mcu.py             a microcontroller's window, with its serial monitor
-    entry.py           the box for typing a part's value
     taps.py            counting quick clicks, by reading the mouse
   session/
     app.py             a running simulation: clicks in, values out

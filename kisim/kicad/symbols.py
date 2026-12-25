@@ -29,7 +29,8 @@ SPENT_COLOR = (150, 150, 150)  # a button that can go no further
 READOUT_KEY = "KiSim.Readout"  # marks KiSim's readout text, so the next one can replace it
 GLYPH_WIDTH = 0.8  # a generous average character width, in text sizes
 CONTROL_PREFIX = "KiSim.Control."  # names the fields that are an adjustable part's buttons
-CONTROL_ROLES = ("minus", "setting", "plus")
+CONTROL_ROLES = ("minus", "setting", "unit", "plus")
+TITLE_PREFIX = "KiSim: "  # of a setting's name, where that is to be read: see with_controls()
 CONTROL_KEY = "KiSim.Control"  # marks the boxes drawn around the buttons
 BUTTON = round(2.54 * MM)  # a button's box
 BUTTON_TEXT = round(1.778 * MM)
@@ -126,7 +127,7 @@ def _spot(
 
 
 def control_name(part: str, role: str) -> str:
-    """The name of a control field: role is minus, setting or plus; `part` is its UUID."""
+    """The name of a control field: role is one of CONTROL_ROLES; `part` is its UUID."""
     return f"{CONTROL_PREFIX}{role}:{part}"
 
 
@@ -138,12 +139,18 @@ def parse_control(name: str) -> tuple[str, str] | None:
     return (part, role) if role in CONTROL_ROLES and part else None
 
 
+def is_control(name: str) -> bool:
+    """Whether a field of this name is one of KiSim's, whatever run it is from."""
+    return parse_control(name) is not None or name.startswith(TITLE_PREFIX)
+
+
 def with_controls(
     instance: sch.SchematicSymbolInstance,
     definition: sch.SchematicSymbol,
     setting: str,
     room: int = 0,
     ends: tuple[bool, bool] = (False, False),
+    title: str = "",
 ) -> tuple[sch.SchematicSymbol, list[sch.SchematicField]]:
     """`definition` with boxes for − and + buttons, and the fields that are the buttons and the
     `setting` between them, beside the symbol where with_readout would put a readout: in a row,
@@ -151,6 +158,10 @@ def with_controls(
 
     There is room for settings of `room` characters, so that the buttons stay under the pointer as
     the setting changes. `ends` says whether it can go no lower and no higher: that button is grey.
+
+    The setting, such as "9 V", is two fields, its number and its unit, so that KiCad's own editor
+    has the number alone to change. That shows the field's name beside it, so give a `title` to
+    say what the number is: its name is then TITLE_PREFIX and the title.
 
     The buttons are fields so that a click can tell them apart from the symbol: KiCad selects a
     field on its own, and names it. Their names, from control_name(), say whose they are. The
@@ -183,10 +194,16 @@ def with_controls(
         dx = width / 2 + READOUT_GAP + BUTTON / 2
         centres = {"minus": (cx - dx, cy), "setting": (cx, cy), "plus": (cx + dx, cy)}
 
+    number, _, unit = setting.partition(" ")
+    (x, y), glyph = centres["setting"], READOUT_SIZE * GLYPH_WIDTH
+    centres["setting"] = (x - (len(setting) - len(number)) * glyph / 2, y)
+    centres["unit"] = (x + (len(setting) - len(unit)) * glyph / 2, y)
+
     undo = (matrix[0], matrix[2], matrix[1], matrix[3])  # the transpose undoes a turn or mirror
     colors = {
         "minus": SPENT_COLOR if ends[0] else READOUT_COLOR,
         "setting": READOUT_COLOR,
+        "unit": READOUT_COLOR,
         "plus": SPENT_COLOR if ends[1] else READOUT_COLOR,
     }
     for role in ("minus", "plus"):
@@ -209,10 +226,15 @@ def with_controls(
         result.items.add().item.Pack(item)
 
     fields = []
-    for role, text in (("minus", "\u2212"), ("setting", setting), ("plus", "+")):
+    texts = {"minus": "\u2212", "setting": number, "unit": unit, "plus": "+"}
+    for role, text in texts.items():
+        if not text:
+            continue  # a number without a unit
         x, y = centres[role]
         field = sch.SchematicField()
         field.name = control_name(instance.id.value, role)
+        if title and role == "setting":
+            field.name = TITLE_PREFIX + title
         field.visible = True
         field.show_name = False
         field.allow_auto_place = False
@@ -222,9 +244,10 @@ def with_controls(
         attributes = field.text.attributes
         attributes.horizontal_alignment = enums.HorizontalAlignment.HA_CENTER
         attributes.vertical_alignment = enums.VerticalAlignment.VA_CENTER
-        size = READOUT_SIZE if role == "setting" else BUTTON_TEXT
+        is_button = role in ("minus", "plus")
+        size = BUTTON_TEXT if is_button else READOUT_SIZE
         attributes.size.x_nm = attributes.size.y_nm = size
-        attributes.bold = role != "setting"
+        attributes.bold = is_button
         attributes.line_spacing = 1
         attributes.visible = True
         # A field's angle turns with its symbol; a quarter turn makes it upright again
@@ -238,7 +261,7 @@ def without_controls(instance: sch.SchematicSymbolInstance) -> None:
     """Remove the control fields from `instance`, a symbol instance message, in place."""
     kept = []
     for field in instance.user_fields:
-        if parse_control(field.name) is None:
+        if not is_control(field.name):
             copy = sch.SchematicField()
             copy.CopyFrom(field)
             kept.append(copy)
@@ -396,7 +419,7 @@ def _field_boxes(instance: sch.SchematicSymbolInstance) -> list[tuple[float, flo
     return [
         field_box(instance, field)
         for field in fields_of(instance)
-        if field.visible and field.text.text and not parse_control(field.name)
+        if field.visible and field.text.text and not is_control(field.name)
     ]
 
 

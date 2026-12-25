@@ -117,12 +117,12 @@ def test_an_adjustable_source_gets_buttons_that_show_its_setting_and_go_away(kic
 
     def controls():
         return {
-            symbols.parse_control(f.name)[1]: f.text.text
+            view._parse(f.name)[1]: f.text.text
             for f in v1().proto.user_fields
-            if symbols.parse_control(f.name)
+            if symbols.is_control(f.name)
         }
 
-    assert controls() == {"minus": "\u2212", "setting": "5 V", "plus": "+"}
+    assert controls() == {"minus": "\u2212", "setting": "5", "unit": "V", "plus": "+"}
     marked = [
         c for c in v1().definition.proto.items
         if c.item.type_url.endswith(".SchematicGraphicShape")
@@ -132,11 +132,13 @@ def test_an_adjustable_source_gets_buttons_that_show_its_setting_and_go_away(kic
     plus = symbols.control_name(uuid, "plus")
     assert view.control(plus) == (uuid, 1)
     assert view.control(symbols.control_name(uuid, "minus")) == (uuid, -1)
-    assert view.control(symbols.control_name(uuid, "setting")) == (uuid, 0)
+    title = next(f.name for f in v1().proto.user_fields if f.name.startswith("KiSim: "))
+    assert title == "KiSim: V1 voltage, 0 to 20 V"  # as KiCad's editor shows it
+    assert view.control(title) == (uuid, 0)
     assert view.control("Reference") is None and view.control(None) is None
 
     view.show(uuid, {"v": 5.5, "i": 9e-3, "input": 5.5})
-    assert controls()["setting"] == "5.5 V"
+    assert controls()["setting"] == "5.5"
 
     view.stop()
     assert controls() == {}
@@ -190,7 +192,7 @@ def test_start_has_kicad_index_the_buttons_and_leaves_no_second_commit(kicad, mo
     assert ("update_items", False) in calls[:-3]
     assert not schematic.client._client_name.endswith("-second")
     v1 = next(s for s in schematic.get_symbols() if s.reference == "V1")
-    assert sum(bool(symbols.parse_control(f.name)) for f in v1.proto.user_fields) == 3
+    assert sum(symbols.is_control(f.name) for f in v1.proto.user_fields) == 4
     assert not schematic.is_document_modified()
     view.stop()
     assert schematic.get_as_string() == before
@@ -225,7 +227,7 @@ def test_a_shielded_button_shows_but_is_not_indexed(kicad, monkeypatch):
         return next(s for s in schematic.get_symbols() if s.reference == "V1")
 
     def buttons():
-        return sum(bool(symbols.parse_control(f.name)) for f in v1().proto.user_fields)
+        return sum(symbols.is_control(f.name) for f in v1().proto.user_fields)
 
     view = _view(schematic)
     uuid = v1().id.value
@@ -241,11 +243,11 @@ def test_a_shielded_button_shows_but_is_not_indexed(kicad, monkeypatch):
     monkeypatch.setattr(schematic, "drop_commit", drop)
     view.shield(uuid)
     assert indexed == [(0, False)]  # nothing there for a click to find
-    assert buttons() == 3  # but still on the screen
+    assert buttons() == 4  # but still on the screen
     assert [(f.name, f.visible) for f in symbols.fields_of(v1().proto)] == fields
     view.show(uuid, {"v": 6.0, "i": 9e-3, "input": 6.0})
     view.unshield(uuid)
-    assert indexed[1:] == [(3, True)]
+    assert indexed[1:] == [(4, True)]
     monkeypatch.setattr(schematic, "drop_commit", real)
     view.stop()
     assert schematic.get_as_string() == before
