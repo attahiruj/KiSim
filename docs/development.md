@@ -97,7 +97,6 @@ kisim/
     taps.py            counting quick clicks, by reading the mouse
   session/
     app.py             a running simulation: clicks in, values out
-    choose.py          choosing a microcontroller's program between runs
     programs.py        the programs of the microcontrollers: their files and windows
     run_settings.py    speed, step and start paused, kept between runs
     state.py           the state file, which Pause, Stop and the toolbar button go through

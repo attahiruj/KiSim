@@ -124,9 +124,8 @@ def test_the_night_light_does_what_its_notes_say(project):
         photo = parts["R2"]
         state = engine.inputs().get(photo.uuid, app._inputs[photo.uuid])
         seen = [bright]
-        for _ in range(2):
-            for _ in range(3):
-                state = photo.kind.adjust(state, -1, photo.params)
+        for lux in ("10", "1"):  # as the note on the sheet says
+            state = photo.kind.typed(lux, state, photo.params)
             engine.set_input(photo.uuid, state)
             seen.append(light())
         assert seen[0] < seen[1] < seen[2] and seen[2] > 1, seen
@@ -143,3 +142,15 @@ def test_the_night_light_does_what_its_notes_say(project):
         assert engine.rate() is None or engine.rate() > 0.7  # real time, but for a busy computer
     finally:
         engine.stop()
+
+
+def test_a_new_microcontroller_gets_the_field_to_fill_in(project):
+    symbol = next(s for s in project.get_symbols() if s.reference == "U1")
+    ours = [f for f in symbol.proto.user_fields if f.name.startswith("KiSim.")]
+    for field in ours:
+        symbol.proto.user_fields.remove(field)
+    project.update_items([symbol])
+    assert FIELD not in board(project).fields
+    app = App(project)
+    assert board(project).fields[FIELD] == ""
+    assert "has no program" in app._programs.notice()

@@ -9,7 +9,8 @@ its parts is a Variant with:
     supply      for a board: its own supply volts, or None
     feeds       for a board: pins with other fixed voltages, as ((names, volts), ...)
 
-The program's file is the KiSim.Firmware field, which KiSim's window for the part sets.
+The program's file is the KiSim.Firmware field, set in KiCad's Properties or by KiSim's window for the
+part.
 """
 
 from __future__ import annotations
@@ -41,6 +42,11 @@ class Mcu(Chip, Family):
         raise NotImplementedError(self.role)
 
     # --- What Mcu does with those
+
+    def stock_fields(self, value, sim_params, symbol=""):
+        fields = super().stock_fields(value, sim_params, symbol)
+        # Empty, so that Properties has it to fill in
+        return fields and {**fields, FIRMWARE_FIELD: ""}
 
     @property
     def pins(self):

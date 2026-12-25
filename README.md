@@ -15,8 +15,7 @@ Needs KiCad 11. Developed and tested on Linux; not tested on Windows or macOS.
 3. Tick **Preferences > Plugins > Enable KiCad API**.
 4. Restart KiCad and open a schematic.
 
-A **Start / Stop** button (a red LED with a face) appears at the right of the top toolbar, and
-beside it **Choose program** (a chip with an arrow), for microcontrollers. The
+A **Start / Stop** button (a red LED with a face) appears at the right of the top toolbar. The
 oscilloscope symbol is `PCM_KiSim:Oscilloscope` when installed from the zip, or
 `KiSim:Oscilloscope` otherwise.
 

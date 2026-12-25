@@ -17,22 +17,18 @@ but does nothing, as the clock is a setting.
 
 1. Compile your sketch. In the Arduino IDE: **Sketch > Export Compiled Binary**, which puts a
    `.hex` file in a `build` folder beside the sketch. PlatformIO makes `.pio/build/<board>/firmware.hex`.
-2. Select the microcontroller and click **KiSim: Choose program** (a chip with an arrow) in the
-   toolbar. Choose the `.hex`, `.elf` or `.bin` file. With only one on the sheet, there is no need
-   to select it.
-3. Click **Start / Stop**. The program runs.
+2. Click **Start / Stop**. KiSim opens the window of a microcontroller that has no program yet.
+3. Click **Load program…** there and choose the `.hex`, `.elf` or `.bin` file. It runs at once.
 
-You can also choose or change it during a run: click the microcontroller, then **Load program…** in
-its window. The window opens by itself for one that has no program yet.
+To change it during a run, click the microcontroller for its window. Between runs, open its
+Properties (E) and type the file's path in the `KiSim.Firmware` field, which the first Start adds.
 
 When you compile again, KiSim loads the new file by itself and starts it, within about a second. A
 file it cannot use is explained in the window, and the program it had goes on.
 
-The choice is kept in the symbol's `KiSim.Firmware` field, as one change you can undo. A file chosen
-during a run is written there by **Stop**, which is the only thing a run changes on the sheet. Save
-the schematic to keep it. A file inside the project folder is written relative to it, so the project
-can be moved. KiCad's Properties can only show the field as text; you can type it there too, and use
-`${KIPRJMOD}` in it.
+The `KiSim.Firmware` field keeps the choice. A path in it is relative to the project folder, or
+absolute, and can use `${KIPRJMOD}`. A file chosen during a run is written there by **Stop**, as one
+change you can undo, and the only one a run makes to the sheet. Save the schematic to keep it.
 
 ## Its window
 

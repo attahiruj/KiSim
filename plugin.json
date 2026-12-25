@@ -47,24 +47,6 @@
       "entrypoint": "actions/stop.py"
     },
     {
-      "identifier": "choose-program",
-      "name": "KiSim: Choose program",
-      "description": "Choose the compiled program (.hex, .elf or .bin) that the selected microcontroller runs",
-      "show-button": true,
-      "scopes": [
-        "schematic"
-      ],
-      "entrypoint": "actions/choose_program.py",
-      "icons-light": [
-        "resources/icons/program-24.png",
-        "resources/icons/program-48.png"
-      ],
-      "icons-dark": [
-        "resources/icons/program-dark-24.png",
-        "resources/icons/program-dark-48.png"
-      ]
-    },
-    {
       "identifier": "list-parts",
       "name": "KiSim: List parts",
       "description": "List the KiSim parts, their fields and nets (read-only)",

@@ -59,27 +59,6 @@ def toggle() -> int:
     return start()
 
 
-def choose_program() -> int:
-    """Pick the program file of the selected microcontroller, and keep it in the schematic."""
-    from kisim.session import choose  # needs Tk
-
-    try:
-        _load_models()
-        with link.connect() as kicad:
-            schematic = kicad.get_schematic()
-            if state.is_active(link.schematic_path(schematic).with_suffix(".kisim.json")):
-                print(
-                    "KiSim is running: click the microcontroller, then Load program\u2026",
-                    file=sys.stderr,
-                )
-                return 1
-            choose.with_dialogs(schematic)
-    except (ApiError, ConnectionError) as error:
-        print(f"KiSim could not reach KiCad: {error}", file=sys.stderr)
-        return 1
-    return 0
-
-
 def list_parts() -> int:
     """Print the KiSim parts, their fields and nets. Read-only."""
     try:
