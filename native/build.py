@@ -57,7 +57,7 @@ def build() -> Path:
     include = [f"-I{folder}" for folder in folders]
     files = [p for p in sorted((source / "sim").glob("*.c")) if p.name not in LEFT_OUT]
     files += [source / "cores" / f"sim_{core}.c" for core in CORES]
-    files += [HERE / "kisim.c", HERE / "avr.c"]
+    files += [HERE / "kisim.c", HERE / "avr.c", HERE / "buses.c"]
     objects = WORK / "objects"
     objects.mkdir(exist_ok=True)
 

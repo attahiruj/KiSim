@@ -28,13 +28,14 @@ class McuModel(Model):
         self._cpu: Cpu | None = None
         self._loads: int | None = None
         self._image = None
+        self._timing: set[str] = set()  # pins whose every edge the processor is told the time of
         self._held = False  # its reset pin is low
         self.time = self.now  # how far it has run, for the scheduler
         self._started, self._start_cycle = self.time, 0
-        self._told: list[float | None] = []  # each readable pin's volts when last passed on
+        self._told: list[float | None] = []  # each wired pin's volts when last passed on
         self._powered: tuple[float, float] | None = None
-        # Pins it can read. One that is not wired reads what the chip itself does with it
         self._readable = [p for n, p in self.pins.items() if n not in (RESET, REFERENCE)]
+        self._wired = [p for p in self._readable if p.connected]
         if RESET in self.pins:
             self.pins[RESET].pull(up=self.params["pull_up"])
         self.run_beside(self)
@@ -110,10 +111,15 @@ class McuModel(Model):
         try:
             self._cpu = self._make()
             self._cpu.load(self._image)
+            self._cpu.leave_alone(p.name for p in self._readable if not p.connected)
         except CpuError as error:
             self._cpu = None
             program.state = f"Cannot run: {error}"
             return
+        for pin in self._wired:
+            if pin.name in self._cpu.timed_pins and pin.name not in self._timing:
+                self._timing.add(pin.name)
+                pin.watch(lambda high, name=pin.name: self._edge(name, high))
         self._powered = None  # so that it is told everything
         self._count_from(self.time)
         program.state = "Running"
@@ -138,16 +144,21 @@ class McuModel(Model):
     def _time_of(self, cycle: int) -> float:
         return self._started + (cycle - self._start_cycle) / self._cpu.hertz
 
+    def _edge(self, name: str, high: bool) -> None:
+        if self._cpu is not None:
+            ran = round((self.now - self._started) * self._cpu.hertz)
+            self._cpu.edge(name, high, self._start_cycle + ran)
+
     def _sense(self, cpu: Cpu) -> None:
         """Tell it what changed since it last ran. This is done at every step, so it is quick."""
         reference = self.pins.get(REFERENCE)
         power = (self.supply, reference.volts if reference is not None else self.supply)
         if power != self._powered:
             self._powered = power
-            self._told = [None] * len(self._readable)  # what is high depends on the supply
+            self._told = [None] * len(self._wired)  # what is high depends on the supply
             cpu.power(*power)
         told = self._told
-        for i, pin in enumerate(self._readable):
+        for i, pin in enumerate(self._wired):
             volts = pin.volts
             if volts != told[i]:
                 told[i] = volts
@@ -169,3 +180,5 @@ class McuModel(Model):
         """A pin that is not wired is at what the chip itself does to it."""
         if not pin.connected:
             pin.sense(self.supply if pin.up else 0.0, self.supply)
+            if self._cpu is not None:
+                self._cpu.sense(pin.name, pin.high, pin.volts)

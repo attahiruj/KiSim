@@ -1,0 +1,24 @@
+See an I2C start or stop only while the USI's clock line is high: simavr took the flag that says a
+pin is an output for a high level, saw starts that were none, and then held the clock for good.
+native/build.py applies this.
+
+--- a/simavr/sim/avr_usi.c
++++ b/simavr/sim/avr_usi.c
+@@ -154,7 +154,7 @@
+ {
+ 	avr_usi_t * p = (avr_usi_t *)param;
+ 
+-	if (!p->io.irq[USI_IRQ_USCK].value)
++	if (!(p->io.irq[USI_IRQ_USCK].value & 0xff))
+ 		return 0; // SCL must be high at SDA change
+ 
+ 	DBG(printf("USI ------------------- DI start condition detected\n"));
+@@ -167,7 +167,7 @@
+ {
+ 	avr_usi_t * p = (avr_usi_t *)param;
+ 
+-	if (!p->io.irq[USI_IRQ_USCK].value)
++	if (!(p->io.irq[USI_IRQ_USCK].value & 0xff))
+ 		return 0; // SCL must be high at SDA change
+ 
+ 	DBG(printf("USI ------------------- DI stop condition detected\n"));

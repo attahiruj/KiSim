@@ -25,6 +25,9 @@ from kisim.logic.model import Pin
 from kisim.logic.system import DigitalNet, System
 
 EDGE = 1e-6  # seconds; the longest step just after a pin changes, so that edges look like edges
+# Seconds; the step just after a pin changes on a net where other chips listen. They see the change
+# at the end of it: within half a clock of the fastest bus
+SOON = 5e-9
 SAME_VOLTS = 1e-3  # a supply that moves less than this changes no digital net
 
 
@@ -57,6 +60,9 @@ class Cosim:
         self._wiring = []  # each chip, its supply and ground nets, and pins on ngspice's nets
         self._nets = {name: DigitalNet(name) for name in digital}
         self._rails: dict[str, float] = {}  # what each pull-up's supply was when last used
+        self._heard: set[int] = set()  # sources of pins on ngspice's nets with more than one chip
+        self._plain: set[int] = set()  # those with only chips and pull-ups there
+        self._after = 0.0  # how far to go after a SOON step, if ngspice's own wish is too careful
         for i, component in enumerate(self.components):
             if isinstance(component.kind, Chip):
                 self._add_chip(i, component, states.get(component.uuid))
@@ -66,7 +72,15 @@ class Cosim:
             self._system.add_net(net)
         rails = [net for _, *supply, _ in self._wiring for net in supply if net is not None]
         pins = [net for *_, pins in self._wiring for _, net in pins]
-        self.needs = [n for n in dict.fromkeys(rails + pins) if n != circuit.ground]
+        on = collections.Counter(pins)
+        plain = set(_digital_nets(circuit, set()))
+        for *_, pins in self._wiring:
+            for pin, net in pins:
+                if on[net] > 1:
+                    self._heard.update(self._numbers[id(pin)])
+                    if net in plain:
+                        self._plain.update(self._numbers[id(pin)])
+        self.needs = [n for n in dict.fromkeys([*rails, *on]) if n != circuit.ground]
 
     def netlist(self, nodes: dict[str, str]) -> list[str]:
         """What to add to the circuit's netlist: the sources that follow digital nets."""
@@ -92,14 +106,21 @@ class Cosim:
         self._follow_rails()
 
         near = 1e-12 + time * 1e-14  # closer than ngspice's clock can tell
-        changed = False
+        # After a SOON step ngspice wants only twice that. Where no capacitor could ring, skip ahead
+        step, self._after = max(step, self._after), 0.0
+        changed = heard = False
+        plain = True
         while True:
             while self._pending and self._pending[0][0] <= time + near:
                 _, source, value = self._pending.popleft()
                 self.table[source] = value
                 changed = True
+                if source in self._heard:
+                    heard, plain = True, plain and source in self._plain
             if changed:
                 step = min(step, EDGE)  # before running on, as chips soon read what they changed
+            if heard and step > 2 * SOON:
+                step, self._after = SOON, step - SOON if plain else 0.0
             # With a change waiting, only finish the instant it happens at
             limit = self._pending[0][0] if self._pending else time + step
             if scheduler.run_next(limit):

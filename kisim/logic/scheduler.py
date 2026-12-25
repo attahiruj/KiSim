@@ -10,7 +10,8 @@ from collections.abc import Callable
 from typing import Protocol
 
 BUSIEST = 10_000  # events at one instant before deciding that they never end
-APART = 10e-6  # seconds two runners may get apart, and so see each other's changes late
+APART = 10e-6  # seconds two runners may get apart, and so see each other's changes late.
+# LATE in native/avr.h goes with it
 
 
 class LogicError(Exception):

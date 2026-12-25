@@ -20,9 +20,14 @@ class Cpu:
     """Made without a program. Time is counted in clock cycles since then, through resets."""
 
     hertz: float
+    timed_pins: frozenset[str] = frozenset()  # those edge() is wanted for, as serial inputs are
 
     def load(self, image: Image) -> None:
         raise NotImplementedError
+
+    def leave_alone(self, pins: Iterable[str]) -> None:
+        """These pins have nothing on them. It need not say what it does with them, and reads
+        them as what it does itself."""
 
     def reset(self) -> None:
         raise NotImplementedError
@@ -47,6 +52,10 @@ class Cpu:
     def sense(self, pin: str, high: bool, volts: float) -> None:
         """What a pin is at, for run() to read."""
         raise NotImplementedError
+
+    def edge(self, pin: str, high: bool, cycle: int) -> None:
+        """One of `timed_pins` turned high or low at a cycle that may have passed: a processor
+        may be ahead of another one, by up to the scheduler's APART."""
 
     def power(self, supply: float, reference: float) -> None:
         """The volts of its supply, and of its analog reference pin."""

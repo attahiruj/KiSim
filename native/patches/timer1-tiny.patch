@@ -1,0 +1,70 @@
+PWM with the ATtiny85's timer 1, which counts to OCR1C: simavr has none. Not the inverted second
+pins, nor the fast clock from the PLL. After timer-pwm.patch; native/build.py applies this.
+
+--- a/simavr/cores/sim_tinyx5.h
++++ b/simavr/cores/sim_tinyx5.h
+@@ -209,10 +209,13 @@
+ 	},
+ 	.timer1 = {
+ 		.name = '1',
+-		// timer1 has no wgm bits, but we still need to define a wgm op so that
+-		// we can set a proper kind/size to the timer
++		// one PWM bit for each compare unit; either gives the whole timer OCR1C as its TOP
++		.wgm = { AVR_IO_REGBIT(TCCR1, PWM1A), AVR_IO_REGBIT(GTCCR, PWM1B) },
+ 		.wgm_op = {
+ 			[0] = AVR_TIMER_WGM_NORMAL8(),
++			[1] = AVR_TIMER_WGM_OCCFASTPWM(),
++			[2] = AVR_TIMER_WGM_OCCFASTPWM(),
++			[3] = AVR_TIMER_WGM_OCCFASTPWM(),
+ 		},
+ 		.cs = { AVR_IO_REGBIT(TCCR1, CS10), AVR_IO_REGBIT(TCCR1, CS11), AVR_IO_REGBIT(TCCR1, CS12), AVR_IO_REGBIT(TCCR1, CS13) },
+ 		.cs_div = { 0, 0, 1 /* 2 */, 2 /* 4 */, 3 /* 8 */, 4 /* 16 */, 5 /* 32 */, 6 /* 64 */, 7 /* 128 */, 8 /* 256 */, 9 /* 512 */, 10 /* 1024 */, 11 /* 2048 */, 12 /* 4096 */, 13 /* 8192 */, 14 /* 16384 */ },
+--- a/simavr/sim/avr_timer.c
++++ b/simavr/sim/avr_timer.c
+@@ -93,6 +93,10 @@
+ 	uint8_t com = avr_regbit_get(p->io.avr, comp->com);
+ 	uint32_t flags = comp->com_pin.reg ? AVR_IOPORT_OUTPUT : 0;
+ 
++	// this mode has a second pin, inverted, in place of toggling. Only the first is here
++	if (com == avr_timer_com_toggle && p->mode.top == avr_timer_wgm_reg_ocrc)
++		com = avr_timer_com_clear;
++
+ 	if (com == avr_timer_com_clear || com == avr_timer_com_set)
+ 		avr_raise_irq(&p->io.irq[TIMER_IRQ_OUT_COMP + compi],
+ 				flags | (below == (com == avr_timer_com_clear)));
+@@ -193,6 +197,7 @@
+ 	for (int compi = 0; compi < AVR_TIMER_COMP_COUNT; compi++)
+ 		p->comp[compi].match = p->comp[compi].written;
+ 	p->tov_top = p->mode.top == avr_timer_wgm_reg_ocra ? p->comp[0].match :
++			p->mode.top == avr_timer_wgm_reg_ocrc ? p->comp[2].match :
+ 			p->mode.top == avr_timer_wgm_reg_icr ? _timer_get_icr(p) :
+ 			p->wgm_op_mode_size;
+ 	uint64_t ticks = avr_pwm_dual(p) ? 2 * (uint64_t)p->tov_top : (uint64_t)p->tov_top + 1;
+@@ -1091,6 +1096,9 @@
+ 		}
+ 	}
+ 
++	if (p->wgm_op[1].top == avr_timer_wgm_reg_ocrc)
++		p->io.avr->data[p->comp[2].r_ocr] = p->comp[2].written = 0xff;
++
+ 	avr_irq_register_notify(port->irq + TIMER_IRQ_IN_ICP, avr_timer_irq_icp, p);
+ 
+ 	avr_ioport_getirq_t req = {
+--- a/simavr/sim/avr_timer.h
++++ b/simavr/sim/avr_timer.h
+@@ -79,6 +79,7 @@
+ 	avr_timer_wgm_reg_constant = 0,
+ 	avr_timer_wgm_reg_ocra,
+ 	avr_timer_wgm_reg_icr,
++	avr_timer_wgm_reg_ocrc,
+ };
+ 
+ typedef struct avr_timer_wgm_t {
+@@ -106,6 +107,7 @@
+ #define AVR_TIMER_WGM_OCPWM() { .kind = avr_timer_wgm_pwm, .top = avr_timer_wgm_reg_ocra }
+ #define AVR_TIMER_WGM_ICPWM() { .kind = avr_timer_wgm_pwm, .top = avr_timer_wgm_reg_icr }
+ #define AVR_TIMER_WGM_ICFASTPWM() { .kind = avr_timer_wgm_fast_pwm, .top = avr_timer_wgm_reg_icr }
++#define AVR_TIMER_WGM_OCCFASTPWM() { .kind = avr_timer_wgm_fast_pwm, .top = avr_timer_wgm_reg_ocrc }
+ #define AVR_TIMER_WGM_OCFASTPWM() { .kind = avr_timer_wgm_fast_pwm, .top = avr_timer_wgm_reg_ocra }
+ 
+ /* The 16-bit times in the classic AVRs all have the same PWM modes. */

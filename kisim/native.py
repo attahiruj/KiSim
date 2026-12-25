@@ -12,7 +12,7 @@ import os
 import platform
 from pathlib import Path
 
-VERSION = 1  # as in native/kisim.c
+VERSION = 2  # as in native/kisim.c
 SUFFIX = {"Windows": ".dll", "Darwin": ".dylib"}.get(platform.system(), ".so")
 BUNDLED = (
     Path(__file__).parent

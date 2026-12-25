@@ -7,35 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "avr.h"
 #include "avr_adc.h"
 #include "avr_ioport.h"
-#include "avr_uart.h"
-#include "sim_avr.h"
 #include "sim_core.h"
 #include "sim_cycle_timers.h"
 #include "sim_interrupts.h"
 
 #include "kisim.h"
-
-#define PORTS 12 /* A to L */
-#define ANALOG 16
-#define OUT_SIZE 65536
-#define IN_SIZE 4096
-
-typedef struct kisim_avr {
-    avr_t *avr;
-    uint64_t base;                /* cycles before the latest reset */
-    avr_cycle_count_t last;       /* to notice a reset, which sets the cycle count back to 0 */
-    int pins_changed;
-    uint8_t has_port[PORTS];
-    uint8_t pins[PORTS * 2];      /* for each port: which pins are outputs, and high or pulled up */
-    uint8_t levels[PORTS];
-    uint16_t millivolts[ANALOG];
-    avr_irq_t *port_irq[PORTS], *adc_irq[ANALOG], *uart_in;
-    int uart_ready;
-    uint8_t out[OUT_SIZE], in[IN_SIZE];
-    unsigned out_length, in_start, in_length;
-} kisim_avr;
 
 static void quiet(avr_t *avr, const int level, const char *format, va_list args) {}
 
@@ -54,16 +33,28 @@ static void on_ready(avr_irq_t *irq, uint32_t value, void *param) {
         ((kisim_avr *)param)->uart_ready = 1;
 }
 
-/* What each pin does now, from the port registers */
-static void read_pins(kisim_avr *k) {
+/* A typed byte takes as long to arrive as one on the pin does */
+static avr_cycle_count_t on_typed(avr_t *avr, avr_cycle_count_t when, void *param) {
+    kisim_avr *k = param;
+    k->typing = 0;
+    uint8_t byte = k->in[k->in_start];
+    k->in_start = (k->in_start + 1) % IN_SIZE;
+    k->in_length--;
+    avr_raise_irq(k->uart_in, byte);
+    return 0;
+}
+
+/* What each pin does now, from the port registers and the buses */
+static void read_pins(kisim_avr *k, uint8_t *pins) {
     for (int i = 0; i < PORTS; i++) {
         avr_ioport_state_t state;
         if (!k->has_port[i])
             continue;
         avr_ioctl(k->avr, AVR_IOCTL_IOPORT_GETSTATE('A' + i), &state);
-        k->pins[2 * i] = state.ddr;
-        k->pins[2 * i + 1] = state.port;
+        pins[2 * i] = state.ddr;
+        pins[2 * i + 1] = state.port;
     }
+    buses_pins(k, pins);
 }
 
 /* Tell simavr the level of every pin of a port. As "external" levels it keeps them, where it
@@ -75,9 +66,30 @@ static void set_levels(kisim_avr *k, int i, uint8_t levels) {
     k->levels[i] = levels;
 }
 
+/* Look at the pins again. Whether one that has something on it does something else now. One that
+   has nothing on it is at what the chip itself does with it */
+static int pins_differ(kisim_avr *k) {
+    uint8_t now[sizeof k->pins] = {0};
+    read_pins(k, now);
+    for (int i = 0; i < PORTS; i++) {
+        uint8_t alone = k->alone[i];
+        if (!alone)
+            continue;
+        uint8_t levels = (k->levels[i] & ~alone) | (now[2 * i + 1] & alone);
+        if (levels != k->levels[i])
+            set_levels(k, i, levels);
+        now[2 * i] &= ~alone;
+        now[2 * i + 1] &= ~alone;
+    }
+    int differ = memcmp(k->pins, now, sizeof now) != 0;
+    memcpy(k->pins, now, sizeof now);
+    return differ;
+}
+
 static void after_reset(kisim_avr *k) {
-    k->uart_ready = 0;
+    k->uart_ready = k->typing = 0;
     k->pins_changed = 1;
+    buses_reset(k);
     for (int i = 0; i < PORTS; i++)
         if (k->has_port[i])
             set_levels(k, i, k->levels[i]);
@@ -116,8 +128,26 @@ EXPORT kisim_avr *kisim_avr_new(const char *core, uint32_t hertz) {
         avr_irq_register_notify(k->uart_in + UART_IRQ_OUTPUT, on_byte, k);
         avr_irq_register_notify(k->uart_in + UART_IRQ_OUT_XON, on_ready, k);
     }
+    buses_init(k);
     after_reset(k);
     return k;
+}
+
+/* Pin `bit` of `port` (0 for A) has this job, one of those in avr.h */
+EXPORT void kisim_avr_job(kisim_avr *k, int job, int port, int bit) {
+    k->jobs[job].port = port;
+    k->jobs[job].mask = 1 << bit;
+}
+
+/* Each port's pins that have nothing on them */
+EXPORT void kisim_avr_alone(kisim_avr *k, const uint8_t *alone) {
+    memcpy(k->alone, alone, PORTS);
+    k->pins_changed = 1;
+}
+
+/* A serial port's input turned high or low at `cycle`, which may have passed */
+EXPORT void kisim_avr_edge(kisim_avr *k, int port, int bit, int high, uint64_t cycle) {
+    buses_edge(k, port, 1 << bit, high, cycle);
 }
 
 EXPORT void kisim_avr_free(kisim_avr *k) {
@@ -182,29 +212,26 @@ EXPORT int kisim_avr_run(kisim_avr *k, uint64_t until, const uint8_t *levels,
     avr_t *avr = k->avr;
     avr->vcc = avr->avcc = supply;
     avr->aref = reference;
-    for (int i = 0; i < PORTS; i++)
-        if (k->has_port[i] && levels[i] != k->levels[i])
-            set_levels(k, i, levels[i]);
+    for (int i = 0; i < PORTS; i++) {
+        uint8_t level = (levels[i] & ~k->alone[i]) | (k->levels[i] & k->alone[i]);
+        if (k->has_port[i] && level != k->levels[i])
+            set_levels(k, i, level);
+    }
     for (int i = 0; i < ANALOG; i++)
         if (k->adc_irq[i] && millivolts[i] != k->millivolts[i])
             avr_raise_irq(k->adc_irq[i], k->millivolts[i] = millivolts[i]);
 
     while (k->base + avr->cycle < until || k->pins_changed) {
         if (k->pins_changed) {
-            uint8_t before[sizeof k->pins];
-            memcpy(before, k->pins, sizeof before);
             k->pins_changed = 0;
-            read_pins(k);
-            if (memcmp(before, k->pins, sizeof before))
+            if (pins_differ(k))
                 return 1;
             continue;
         }
-        if (k->in_length && k->uart_ready) {
+        if (k->in_length && k->uart_ready && !k->typing) {
             k->uart_ready = 0; /* until the program has taken it: nothing typed gets lost */
-            uint8_t byte = k->in[k->in_start];
-            k->in_start = (k->in_start + 1) % IN_SIZE;
-            k->in_length--;
-            avr_raise_irq(k->uart_in, byte);
+            k->typing = 1;
+            avr_cycle_timer_register(avr, k->uart[0].p->cycles_per_byte, on_typed, k);
         }
         /* As simavr's avr_callback_run_raw(), but never sleeping past `until`, and without
            stopping for good at a sleep or an endless loop with interrupts off */

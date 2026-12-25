@@ -9,6 +9,10 @@ from kisim.mcu.cpu import Cpu, CpuError
 from kisim.mcu.firmware import MACHINES, FirmwareError, Image
 
 PORTS, ANALOG = 12, 16  # as in native/avr.c
+UARTS = 4
+# What a pin may do besides being a pin, in the order native/avr.h numbers them
+JOBS = ("SDA", "SCL", "SCK", "MOSI", "MISO",
+        *(f"{side}{i}" for i in range(UARTS) for side in ("RXD", "TXD")))  # fmt: skip
 ELF_AVR = 83
 ELF_ARCHITECTURE = 0x7F  # the bits of an ELF file's flags that say which AVR instructions it uses
 
@@ -34,6 +38,11 @@ def _library() -> ctypes.CDLL:
     lib.kisim_avr_new.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
     lib.kisim_avr_free.argtypes = lib.kisim_avr_reset.argtypes = [pointer]
     lib.kisim_avr_load.argtypes = [pointer, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]
+    lib.kisim_avr_job.argtypes = [pointer, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    lib.kisim_avr_alone.argtypes = [pointer, ctypes.c_char_p]
+    lib.kisim_avr_edge.argtypes = [
+        pointer, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+    ]  # fmt: skip
     lib.kisim_avr_cycle.restype = ctypes.c_uint64
     lib.kisim_avr_cycle.argtypes = lib.kisim_avr_pc.argtypes = [pointer]
     lib.kisim_avr_pc.restype = ctypes.c_uint32
@@ -47,17 +56,27 @@ def _library() -> ctypes.CDLL:
     return lib
 
 
+def _place(pin: str) -> tuple[int, int]:
+    """The port, from 0, and bit of a pin such as PB5."""
+    return ord(pin[1]) - 65, int(pin[2])
+
+
 class Avr(Cpu):
-    def __init__(self, core: str, hertz: float, analog: dict[str, int]):
-        """`core` is simavr's name for the chip, and `analog` the ADC channel of each pin that
-        has one. Pins are named as in datasheets, such as PB5."""
+    def __init__(self, core: str, hertz: float, analog: dict[str, int], jobs: dict[str, str]):
+        """`core` is simavr's name for the chip, `analog` the ADC channel of each pin that has
+        one, and `jobs` the pin that has each job, of those the chip has, such as {"SDA": "PC4"}.
+        Pins are named as in datasheets, such as PB5."""
         self._chip = None
         self._lib = _library()
         self.hertz = hertz
         self._analog = analog
+        self.timed_pins = frozenset(pin for job, pin in jobs.items() if job.startswith("RXD"))
         self._chip = self._lib.kisim_avr_new(core.encode(), round(hertz))
         if not self._chip:
             raise CpuError(f"KiSim's compiled code has no {core}")
+        for job, pin in jobs.items():
+            port, bit = _place(pin)
+            self._lib.kisim_avr_job(self._chip, JOBS.index(job), port, bit)
         self._pins = self._lib.kisim_avr_pins(self._chip).contents
         self._told = bytes(PORTS * 2)
         self._levels = bytearray(PORTS)
@@ -69,6 +88,14 @@ class Avr(Cpu):
         for address, data in image.chunks:
             if self._lib.kisim_avr_load(self._chip, data, len(data), address):
                 raise CpuError("the program does not fit")
+
+    def leave_alone(self, pins):
+        alone = bytearray(PORTS)
+        for pin in pins:
+            if pin not in self._analog:  # whose voltage it may want to measure
+                port, bit = _place(pin)
+                alone[port] |= 1 << bit
+        self._lib.kisim_avr_alone(self._chip, bytes(alone))
 
     def reset(self):
         self._lib.kisim_avr_reset(self._chip)
@@ -107,8 +134,12 @@ class Avr(Cpu):
         if channel is not None:
             self._millivolts[channel] = min(max(round(volts * 1000), 0), 65535)
         if pin[0] == "P":  # not ADC6 or ADC7, which only measure
-            port, mask = ord(pin[1]) - 65, 1 << int(pin[2])
+            port, bit = _place(pin)
+            mask = 1 << bit
             self._levels[port] = self._levels[port] & ~mask | (mask if high else 0)
+
+    def edge(self, pin, high, cycle):
+        self._lib.kisim_avr_edge(self._chip, *_place(pin), high, max(cycle, 0))
 
     def power(self, supply, reference):
         self._supply, self._reference = round(supply * 1000), max(round(reference * 1000), 0)
