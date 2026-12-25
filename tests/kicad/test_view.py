@@ -1,15 +1,20 @@
 """View's drawings, through a headless KiCad 11."""
 
+import shutil
+from collections import Counter
 from dataclasses import replace
+from pathlib import Path
 
+import pytest
 from kipy.proto.schematic import schematic_types_pb2 as sch
-from support.kicad import needs_kicad
+from support.kicad import FIXTURE, needs_kicad, open_kicad
 
 from kisim.circuit import model
 from kisim.kicad import link
-from kisim.kicad.view import View
+from kisim.kicad.view import View, remove_leftover_controls
 
 pytestmark = needs_kicad
+EXAMPLES = Path(__file__).parents[2] / "examples"
 
 
 def _view(schematic, probes=None):
@@ -56,12 +61,14 @@ def test_push_button_shows_pressed_and_released(kicad):
 
 
 def _readouts(symbol) -> list[sch.SchematicText]:
+    from kisim.kicad import symbols
+
     found = []
     for child in symbol.definition.proto.items:
         if child.item.type_url.endswith(".SchematicText"):
             text = sch.SchematicText()
             child.item.Unpack(text)
-            if any(p.key == "KiSim.Readout" for p in text.custom_properties):
+            if symbols._is_readout(child):
                 found.append(text)
     return found
 
@@ -125,8 +132,7 @@ def test_an_adjustable_source_gets_buttons_that_show_its_setting_and_go_away(kic
     assert controls() == {"minus": "\u2212", "setting": "5", "unit": "V", "plus": "+"}
     marked = [
         c for c in v1().definition.proto.items
-        if c.item.type_url.endswith(".SchematicGraphicShape")
-        and b"KiSim.Control" in c.item.value
+        if symbols._is_control(c)
     ]  # fmt: skip
     assert len(marked) == 2  # a box around each button
     plus = symbols.control_name(uuid, "plus")
@@ -169,6 +175,40 @@ def test_stop_cleans_up_even_when_its_commit_was_lost(kicad):
     assert not any(symbols.parse_control(f.name) for f in v1().proto.user_fields)
     assert v1().definition.proto == drawing  # KiSim's drawing taken out too
     assert v1().proto.user_fields == stock.user_fields
+
+
+@pytest.mark.parametrize("name", ["led_button", "06_display_test"])
+def test_a_sheet_saved_during_a_run_opens_again_and_can_be_cleaned(tmp_path, name):
+    """KiSim cleans such a file moments later, but KiCad or KiSim may crash before that. It has
+    buttons and readouts, and in the example also the displays' pictures."""
+    from kisim.kicad import symbols
+
+    source = FIXTURE if name == FIXTURE.stem else EXAMPLES / name / f"{name}.kicad_sch"
+    sheet = Path(shutil.copy(source, tmp_path))
+
+    def drawings(schematic):
+        """What each symbol is made of. KiCad gives the items other IDs each time it loads them."""
+        return {
+            s.reference: Counter(item.item.type_url for item in s.definition.proto.items)
+            for s in schematic.get_symbols()
+        }
+
+    def buttons(schematic):
+        fields = [field.name for s in schematic.get_symbols() for field in s.user_fields]
+        return [name for name in fields if symbols.is_control(name)]
+
+    with open_kicad(sheet) as kicad:
+        schematic = kicad.get_schematic()
+        stock = drawings(schematic)
+        components = model.build(link.read(schematic).parts).components
+        view = View(schematic, [replace(c, probe="vi") for c in components])
+        view.start({c.uuid: {"v": 5.0, "i": 9e-3} for c in components})
+        schematic.save()
+    with open_kicad(sheet) as kicad:
+        schematic = kicad.get_schematic()
+        assert buttons(schematic) and drawings(schematic) != stock
+        remove_leftover_controls(schematic)
+        assert not buttons(schematic) and drawings(schematic) == stock
 
 
 def test_start_has_kicad_index_the_buttons_and_leaves_no_second_commit(kicad, monkeypatch):

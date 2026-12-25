@@ -75,7 +75,7 @@ def with_picture(
         item = sch.SchematicGraphicShape()
         drawn = item.shape
         # Any width it would show, at 0 as KiCad's default of 0.15 mm: most of a display's pixel
-        symbols._stroke(drawn.attributes.stroke, 1, shape.fill, alpha=0.0)
+        symbols._stroke(drawn.attributes.stroke, 1, symbols.UNSEEN_MARK, alpha=0.0)
         symbols._fill(drawn.attributes.fill, shape.fill, 1.0)
         if isinstance(shape, Box):
             a, b = base.Vector2(), base.Vector2()
@@ -89,8 +89,6 @@ def with_picture(
         else:
             point(shape.x, shape.y, drawn.circle.center)
             point(shape.x + shape.radius, shape.y, drawn.circle.radius_point)
-        marker = item.custom_properties.add()
-        marker.key, marker.value = symbols.CONTROL_KEY, "picture"
         result.items.add().item.Pack(item)
     return result
 

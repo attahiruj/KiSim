@@ -28,12 +28,16 @@ READOUT_SIZE = round(1.27 * MM)  # KiCad's default text size
 READOUT_GAP = round(0.635 * MM)  # between a readout and what it sits beside
 READOUT_COLOR = (0, 150, 255)  # reads on light and dark themes
 SPENT_COLOR = (150, 150, 150)  # a button that can go no further
-READOUT_KEY = "KiSim.Readout"  # marks KiSim's readout text, so the next one can replace it
+# What tells the things KiSim adds to a symbol from the symbol's own: the opacity of a readout's text
+# and of a button's outline, and the colour of a picture's outlines, which do not show. Both survive
+# being saved. A custom property would be plainer, but KiCad 11.0 cannot open a file with one on a
+# symbol's shape.
+MARK = 0.997
+UNSEEN_MARK = (1, 2, 3)
 GLYPH_WIDTH = 0.8  # a generous average character width, in text sizes
 CONTROL_PREFIX = "KiSim.Control."  # names the fields that are an adjustable part's buttons
 CONTROL_ROLES = ("minus", "setting", "unit", "plus")
 TITLE_PREFIX = "KiSim: "  # of a setting's name, where that is to be read: see with_controls()
-CONTROL_KEY = "KiSim.Control"  # marks the boxes drawn around the buttons
 BUTTON = round(2.54 * MM)  # a button's box
 BUTTON_TEXT = round(1.778 * MM)
 SETTING_CHARS = 6  # room kept for the setting, so the buttons stay put as it changes
@@ -81,9 +85,7 @@ def with_readout(
     attributes.visible = True
     # Text turns with the symbol. A quarter turn makes it upright again on screen.
     attributes.angle.value_degrees = 90.0 if matrix[0] == 0 else 0.0
-    _set_color(attributes.color, READOUT_COLOR, 1.0)
-    marker = item.custom_properties.add()
-    marker.key, marker.value = READOUT_KEY, "1"
+    _set_color(attributes.color, READOUT_COLOR, MARK)
     result.items.add().item.Pack(item)
     return result
 
@@ -239,7 +241,7 @@ def _row(instance, matrix, shown: Row, row: int, centre, width: float, in_column
             for dx, dy in ((-1, -1), (1, 1))
         ]
         shape = base.GraphicShape()
-        _stroke(shape.attributes.stroke, LINE, colors[role])
+        _stroke(shape.attributes.stroke, LINE, colors[role], MARK)
         shape.rectangle.top_left.x_nm = round(min(c[0] for c in corners))
         shape.rectangle.top_left.y_nm = round(min(c[1] for c in corners))
         shape.rectangle.bottom_right.x_nm = round(max(c[0] for c in corners))
@@ -247,8 +249,6 @@ def _row(instance, matrix, shown: Row, row: int, centre, width: float, in_column
         _fill(shape.attributes.fill, colors[role], 0.15)
         item = sch.SchematicGraphicShape()
         item.shape.CopyFrom(shape)
-        marker = item.custom_properties.add()
-        marker.key, marker.value = CONTROL_KEY, role
         boxes.append(item)
 
     fields = []
@@ -331,7 +331,9 @@ def _is_control(child: sch.SchematicSymbolChild) -> bool:
     if not _is(child, "SchematicGraphicShape"):
         return False
     shape = _unpack(child, sch.SchematicGraphicShape)
-    return any(prop.key == CONTROL_KEY for prop in shape.custom_properties)
+    color = shape.shape.attributes.stroke.color
+    seen = tuple(round(channel * 255) for channel in (color.r, color.g, color.b))
+    return _is_marked(color) or (color.a == 0 and seen == UNSEEN_MARK)
 
 
 def _text_box(text: sch.SchematicText, matrix) -> tuple[float, float, float, float]:
@@ -346,7 +348,11 @@ def _is_readout(child: sch.SchematicSymbolChild) -> bool:
     if not _is(child, "SchematicText"):
         return False
     text = _unpack(child, sch.SchematicText)
-    return any(prop.key == READOUT_KEY for prop in text.custom_properties)
+    return _is_marked(text.text.attributes.color)
+
+
+def _is_marked(color: base.Color) -> bool:
+    return abs(color.a - MARK) < 1e-4
 
 
 def _outline(children) -> list[tuple[float, float]]:

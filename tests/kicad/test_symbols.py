@@ -193,7 +193,7 @@ def _controls(instance, setting="9 V"):
         if child.item.type_url.endswith(".SchematicGraphicShape"):
             shape = sch.SchematicGraphicShape()
             child.item.Unpack(shape)
-            if any(p.key == "KiSim.Control" for p in shape.custom_properties):
+            if symbols._is_control(child):
                 boxes.append(shape)
     return result, {symbols.parse_control(f.name)[1]: f for f in fields}, boxes
 
