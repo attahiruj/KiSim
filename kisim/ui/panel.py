@@ -154,13 +154,15 @@ class Panel:
             self._gear.pack(side="left", padx=(10, 0))
         self._bar = frame
         self._probe = tk.Label(
-            root, fg="#ffffff", bg=BACKGROUND, anchor="w", padx=8, pady=2
+            root, fg="#ffffff", bg=BACKGROUND, anchor="w", justify="left", padx=8, pady=2
         )  # packed only once there is a reading
         self._probe.bind("<Button-1>", self._press)  # the reading drags like the grip
         self._probe.bind("<B1-Motion>", self._drag)
         self._probe.bind("<ButtonRelease-1>", self._release)
 
         root.update_idletasks()
+        # No wider than the icons, or a long message would run off the screen's edge
+        self._probe.configure(wraplength=root.winfo_reqwidth() - 20)
         x, y = placed(
             load_position(),
             (root.winfo_reqwidth(), root.winfo_reqheight()),

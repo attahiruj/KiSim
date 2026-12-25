@@ -1,3 +1,7 @@
+import os
+
+import pytest
+
 from kisim.ui.panel import Panel
 
 
@@ -73,5 +77,19 @@ def test_the_settings_section_changes_the_settings_and_says_what_changed():
         assert settings.step != AUTO or changed[-1] == "step"
         panel._toggle_settings()
         assert panel._section is None
+    finally:
+        panel.close()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display")
+def test_a_long_message_wraps_instead_of_widening_the_window():
+    panel = Panel(on_pause=lambda: None, on_stop=lambda: None, on_restart=lambda: None)
+    try:
+        panel.update(paused=False)
+        width, height = panel.root.winfo_width(), panel.root.winfo_height()
+        panel.update(paused=False, reading="U1: cannot use gauge.ino. Click it to see why " * 2)
+        panel.root.update()
+        assert panel.root.winfo_width() <= width
+        assert panel.root.winfo_height() > height + 20
     finally:
         panel.close()
