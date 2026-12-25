@@ -6,7 +6,8 @@ from typing import Any
 
 from kisim.circuit.errors import ModelError
 from kisim.library.chip import Chip
-from kisim.library.picture import Box, Disc, Picture
+from kisim.library.displays import font
+from kisim.library.picture import Box, Disc, Picture, runs
 from kisim.library.sketch import RGB
 
 MODULE_PULL_UP = 4.7e3  # ohms, from each I2C line to the supply, on most modules
@@ -51,6 +52,18 @@ def board(
             found += [Disc(x, y, hole + 0.5, PAD), Disc(x, y, hole, HOLE)]
     for i in range(pads):
         found += [Disc(left + 2.54 * i, top, 0.9, PAD), Disc(left + 2.54 * i, top, 0.45, HOLE)]
+    return found
+
+
+def text(words: str, x: float, y: float, dot: float, fill: RGB) -> list[Box]:
+    """Small print on a board, of dots this big: 6 to a letter across, and 7 high."""
+    found = []
+    for i, letter in enumerate(words):
+        rows = [[bool(row >> (4 - k) & 1) for k in range(5)] for row in font.shape(ord(letter))]
+        left = x + 6 * i * dot
+        found += [
+            Box(left + a * dot, y + b * dot, c * dot, d * dot, fill) for a, b, c, d in runs(rows)
+        ]
     return found
 
 

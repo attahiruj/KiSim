@@ -72,7 +72,8 @@ def with_picture(
     for shape in reversed(picture.shapes):  # KiCad shows the first one of those that overlap
         item = sch.SchematicGraphicShape()
         drawn = item.shape
-        symbols._stroke(drawn.attributes.stroke, 0, shape.fill)
+        # Any width it would show, at 0 as KiCad's default of 0.15 mm: most of a display's pixel
+        symbols._stroke(drawn.attributes.stroke, 1, shape.fill, alpha=0.0)
         symbols._fill(drawn.attributes.fill, shape.fill, 1.0)
         if isinstance(shape, Box):
             a, b = base.Vector2(), base.Vector2()

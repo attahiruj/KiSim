@@ -13,13 +13,15 @@ from typing import NamedTuple
 from kisim.library.displays.display import (
     HOLE,
     MODULE_PULL_UP,
+    PAD,
     Display,
     Screen,
     board,
     color,
     scaled,
+    text,
 )
-from kisim.library.picture import Box, blend, runs
+from kisim.library.picture import Box, Disc, blend, runs
 from kisim.library.variant import Family, Variant
 from kisim.logic.model import Model
 from kisim.logic.protocols.i2c import I2cTarget
@@ -241,8 +243,14 @@ class _Nowhere:
         pass
 
 
-COLORS = {"white": (232, 244, 255), "blue": (70, 170, 255), "yellow": (255, 214, 40)}
-GLASS, OFF = (16, 18, 24), (5, 6, 9)
+COLORS = {"white": (236, 246, 255), "blue": (74, 178, 255), "yellow": (255, 220, 50)}
+BOARD, SILK = (18, 46, 112), (226, 232, 240)
+EDGE, GLASS, OFF = (52, 57, 68), (17, 19, 25), (4, 5, 8)
+CHIP = (27, 30, 38)  # the controller, under the glass below the screen
+RIBBON, FOLD = (168, 98, 36), (120, 68, 24)
+GAP = 0.16  # between pixels, of the distance from one to the next
+PART = 0.5  # how bright it is between two that are on. Dark would dim a screen that is small on the sheet
+MOST = 1200  # boxes of pixels to part. A screen of finer things than that shows them bare
 
 
 class Oled(Display, Family):
@@ -254,11 +262,11 @@ class Oled(Display, Family):
         ("DC", "D/~{C}"), ("VCC",),
     )  # fmt: skip
     # size: in pixels. module: the size of all of it in mm, of its glass, and of a pixel.
-    # pads: on its board, or 0 for a bare panel. scale: on the sheet
+    # pads: on its board, or none for a bare panel. scale: on the sheet
     variants = (
         Variant(
             "SSD1306 128x64 panel", {"Display_Graphic:OLED-128O064D"},
-            size=(128, 64), module=(26.7, 27.0), glass=(26.7, 19.3), dot=0.17, pads=0, scale=1.6,
+            size=(128, 64), module=(26.7, 27.0), glass=(26.7, 19.3), glass_at=(0, 0), dot=0.17, pads=(), scale=2.0,
         ),
     )  # fmt: skip
 
@@ -278,41 +286,56 @@ class Oled(Display, Family):
         return Ssd1306Model(params)
 
     def picture(self, params):
-        frame, (wide, high), dot = params["screen"].frame, params["module"], params["dot"]
-        (columns, rows), (glass_w, glass_h) = params["size"], params["glass"]
-        across = params["pads"] and params["pads_at"] == "left"
-        if params["pads"] and across:
-            shapes = [Box(0, 0, wide, high, (20, 48, 110), 0.8)]
-            for i in range(params["pads"]):
-                y = high / 2 + (i - (params["pads"] - 1) / 2) * 2.54
-                shapes += [
-                    Box(0.7, y - 0.8, 1.7, 1.6, (214, 182, 92), 0.8),
-                    Box(1.15, y - 0.4, 0.8, 0.8, HOLE, 0.4),
-                ]
-            x, y = 4.6, (high - glass_h) / 2
-        elif params["pads"]:
-            left = (wide - 2.54 * (params["pads"] - 1)) / 2
-            shapes = board(wide, high, params["pads"], left, (20, 48, 110), 1.5, 1.0, 2.0)
-            x, y = (wide - glass_w) / 2, 4.4
-        else:  # the panel's ribbon, with its contacts
-            shapes = [Box(6, glass_h, wide - 12, high - glass_h, (176, 104, 40))]
-            shapes += [
-                Box(6.6 + i * 0.46, high - 2.6, 0.26, 2.6, (222, 196, 120)) for i in range(30)
-            ]
-            x = y = 0.0
-        shapes.append(Box(x, y, glass_w, glass_h, GLASS, 0.2))
+        (wide, high), (glass_w, glass_h) = params["module"], params["glass"]
+        (columns, rows), dot = params["size"], params["dot"]
+        x, y = params["glass_at"]
+        shapes = self.around(params)
+        shapes += [
+            Box(x, y, glass_w, glass_h, EDGE, 0.3),
+            Box(x + 0.12, y + 0.12, glass_w - 0.24, glass_h - 0.24, GLASS, 0.2),
+        ]
+        if below := glass_h - rows * dot > 6:
+            shapes.append(Box(x + glass_w / 2 - 6, y + glass_h - 3.6, 12, 1.3, CHIP, 0.1))
         x += (glass_w - columns * dot) / 2
-        y += 1.6 if glass_h > 15 else (glass_h - rows * dot) / 2
+        y += 2.1 if below else (glass_h - rows * dot) / 2
         shapes.append(Box(x - 0.4, y - 0.4, columns * dot + 0.8, rows * dot + 0.8, OFF))
-        if frame:
-            shade = blend(OFF, COLORS[params["color"]], 0.7 + 0.3 * frame.contrast / 255)
-            lit = [
-                [bool(row >> (columns - 1 - i) & 1) for i in range(columns)] for row in frame.rows
-            ]
-            shapes += [
-                Box(x + a * dot, y + b * dot, c * dot, d * dot, shade) for a, b, c, d in runs(lit)
-            ]
+        if frame := params["screen"].frame:
+            shapes += _lit(frame, columns, x, y, dot, COLORS[params["color"]])
         return scaled(wide, high, shapes, params["scale"])
+
+    def around(self, params):
+        """What is behind the glass: here the panel's ribbon, with its contacts."""
+        (wide, high), glass_h = params["module"], params["glass"][1]
+        ribbon = Box(6, glass_h, wide - 12, high - glass_h, RIBBON)
+        return [ribbon] + [
+            Box(6.6 + i * 0.46, high - 2.6, 0.26, 2.6, (222, 196, 120)) for i in range(30)
+        ]
+
+
+def _lit(frame: Frame, columns: int, x: float, y: float, dot: float, color) -> list[Box]:
+    """The pixels that are on. Neighbours are one box, with lines over it that part them, as a box
+    for each pixel would be too many for KiCad."""
+    lit = [[bool(row >> (columns - 1 - i) & 1) for i in range(columns)] for row in frame.rows]
+    found = runs(lit)
+    shade = blend(OFF, color, 0.75 + 0.25 * frame.contrast / 255)
+    lines = []
+    if len(found) <= MOST:
+        lines += [(a - GAP / 2, b, GAP, n) for a, b, n in _between(list(zip(*lit)))]
+        lines += [(b, a - GAP / 2, n, GAP) for a, b, n in _between(lit)]
+    return [
+        Box(x + a * dot, y + b * dot, c * dot, d * dot, fill)
+        for cells, fill in ((found, shade), (lines, blend(OFF, shade, PART)))
+        for a, b, c, d in cells
+    ]
+
+
+def _between(lines) -> list[tuple[int, int, int]]:
+    """Where a line of pixels and the one before are both on: which line, from where, how many."""
+    found = []
+    for i in range(1, len(lines)):
+        both = [a and b for a, b in zip(lines[i - 1], lines[i])]
+        found += [(i, start, wide) for start, _, wide, _ in runs([both])]
+    return found
 
 
 class OledModule(Oled):
@@ -325,15 +348,34 @@ class OledModule(Oled):
     variants = (
         Variant(
             "SSD1306 128x32", {"Display_Graphic:ER_OLEDM0.91_1x-I2C"},
-            size=(128, 32), module=(38.0, 12.0), glass=(32.0, 11.5), dot=0.175,
-            pads=4, pads_at="left", scale=1.5,
+            size=(128, 32), module=(38.0, 12.0), glass=(32.0, 11.5), glass_at=(4.8, 0.25),
+            dot=0.175, pads=("GND", "VCC", "SCL", "SDA"), pads_at="left", scale=1.8,
         ),
         Variant(
             "SSD1306 128x64", {"KiSim:OLED_128x64_I2C"},
-            size=(128, 64), module=(27.3, 27.8), glass=(26.7, 19.3), dot=0.17,
-            pads=4, pads_at="top", scale=1.5,
+            size=(128, 64), module=(27.3, 27.8), glass=(26.7, 19.3), glass_at=(0.3, 4.4), dot=0.17,
+            pads=("GND", "VCC", "SCL", "SDA"), pads_at="top", scale=2.0,
         ),
     )  # fmt: skip
+
+    def around(self, params):
+        (wide, high), names = params["module"], params["pads"]
+        if params["pads_at"] == "left":
+            shapes = [Box(0, 0, wide, high, BOARD, 0.8)]
+            for i, name in enumerate(names):
+                y = high / 2 + (i - (len(names) - 1) / 2) * 2.54
+                shapes += [Disc(1.3, y, 0.85, PAD), Disc(1.3, y, 0.45, HOLE)]
+                shapes += text(name, 2.4, y - 0.42, 0.12, SILK)
+            return shapes
+        left = (wide - 2.54 * (len(names) - 1)) / 2
+        shapes = board(wide, high, len(names), left, BOARD, 1.3, 1.0, 2.0)
+        for i, name in enumerate(names):
+            shapes += text(name, left + 2.54 * i - 8.5 * 0.12, 2.75, 0.12, SILK)
+        # Its ribbon goes round the board's lower edge
+        bottom = params["glass_at"][1] + params["glass"][1]
+        shapes.append(Box(wide / 2 - 6, bottom - 0.5, 12, high - bottom + 0.5, RIBBON))
+        shapes.append(Box(wide / 2 - 6, high - 0.7, 12, 0.7, FOLD))
+        return shapes
 
 
 KINDS = (Oled(), OledModule())

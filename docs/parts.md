@@ -104,7 +104,7 @@ KiSim counts quick clicks on Linux only. Elsewhere, wait half a second between c
 During a run, a character LCD or an OLED gets a picture of its module beside its symbol, on the sheet
 itself: the board, the bezel, and every dot of the screen as your program writes it. It takes the side
 of the symbol where it covers least, up to some 3 cm away, so leave it some room: about 5 x 2 cm for
-a 16x2 LCD, 6 x 4 cm for a 20x4 one, and 4 x 4 cm for a 0.96 inch OLED.
+a 16x2 LCD, 6 x 4 cm for a 20x4 one, and 6 x 6 cm for a 0.96 inch OLED.
 
 They work as the real ones do, and so do the libraries for them. LiquidCrystal, LiquidCrystal_I2C and
 Adafruit's SSD1306 were tried unmodified. That goes for the usual reasons for a blank screen too:

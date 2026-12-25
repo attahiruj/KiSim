@@ -6,6 +6,7 @@ from kisim import library
 from kisim.circuit.errors import ModelError
 from kisim.library.displays import character, font, oled
 from kisim.library.displays.character import BLINK
+from kisim.library.displays.display import Screen
 from kisim.library.interfaces import expander
 from kisim.library.picture import runs
 from kisim.logic.bench import Bench, I2cMaster, SpiMaster
@@ -348,3 +349,39 @@ def test_a_picture_keeps_its_size_and_within_it(kind, part):
             assert min(box[:2]) >= -1e-6, shape
             assert box[2] <= picture.width + 1e-6 and box[3] <= picture.height + 1e-6, shape
     assert len(sizes) == 1
+
+
+def _drawn(kind, name, rows, contrast=0xCF):
+    data = next(v for v in kind.variants if v.name == name).data
+    screen = Screen()
+    screen.frame = oled.Frame(tuple(rows), contrast)
+    return kind.picture({**data, "color": "white", "screen": screen})
+
+
+def test_an_oleds_pixels_are_parted_and_stay_few_enough_for_kicad():
+    name, blank = "SSD1306 128x64", [0] * 64
+    empty = _drawn(MODULE, name, blank).shapes
+    two = _drawn(MODULE, name, [0b11 << 126, *blank[1:]]).shapes[len(empty) :]
+    pixels, gap = two  # one box for both, and a darker line between them
+    assert pixels.width == pytest.approx(2 * pixels.height) and sum(gap.fill) < sum(pixels.fill)
+    assert gap.x + gap.width / 2 == pytest.approx(pixels.x + pixels.width / 2)
+
+    full = _drawn(MODULE, name, [(1 << 128) - 1] * 64).shapes
+    assert len(full) == len(empty) + 1 + 127 + 63
+    checks = [int("01" * 64, 2) << (y % 2) & (1 << 128) - 1 for y in range(64)]
+    assert len(_drawn(MODULE, name, checks).shapes) == len(empty) + 64 * 64  # nothing to part
+
+
+@pytest.mark.parametrize("kind", oled.KINDS)
+def test_an_oleds_screen_lies_within_its_glass_and_all_within_its_picture(kind):
+    for variant in kind.variants:
+        wide, high = variant["size"]
+        picture = _drawn(kind, variant.name, [(1 << wide) - 1] * high)
+        for shape in picture.shapes:
+            if hasattr(shape, "width"):
+                assert shape.x >= 0 and shape.x + shape.width <= picture.width + 1e-6
+                assert shape.y >= 0 and shape.y + shape.height <= picture.height + 1e-6
+        glass = next(s for s in picture.shapes if s.fill == oled.GLASS)
+        lit = max(picture.shapes, key=lambda s: sum(s.fill) * getattr(s, "width", 0))
+        assert glass.x < lit.x and lit.x + lit.width < glass.x + glass.width
+        assert glass.y < lit.y and lit.y + lit.height < glass.y + glass.height
