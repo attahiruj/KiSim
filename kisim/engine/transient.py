@@ -41,6 +41,7 @@ DAMPING = 0.499
 SNAPSHOT_WAIT = 0.2  # seconds step() waits for ngspice's next time step
 LONGEST_SLEEP = 0.02  # seconds ngspice's thread sleeps at once while ahead of real time
 LONGEST_LAG = 0.25  # seconds the simulation may fall behind real time before it stops catching up
+LIGHT_WINDOW = 0.05  # simulated seconds, at full speed, that a light's brightness is the mean of
 RATE_WINDOW = 1.0  # seconds over which the speed against real time is measured
 
 
@@ -279,6 +280,7 @@ class TransientEngine:
                 self._spice.command(command)
         self._columns = None
         self._light_from, self._light_means = 0.0, {}
+        self._light_looks: collections.deque[tuple[float, list[float]]] = collections.deque()
         self._snapshot = {}
         self._failure = None
         self.time = 0.0
@@ -301,12 +303,17 @@ class TransientEngine:
                     [i for i, c in enumerate(self._components) if c.kind.glows],
                 )
                 self._light_sums = [0.0] * len(self._columns.lights)
+                self._light_last = [0.0] * len(self._columns.lights)
             columns = self._columns
             now = vectors[columns.time].contents.creal
             if columns.lights:
                 since = now - self.time
                 for k, (_, c) in enumerate(columns.lights):
-                    self._light_sums[k] += abs(vectors[c].contents.creal) * since
+                    current = vectors[c].contents.creal
+                    # The mean of the step's two ends, as a current that should be 0 may flip
+                    # between + and - at each step: see DAMPING
+                    self._light_sums[k] += abs(current + self._light_last[k]) / 2 * since
+                    self._light_last[k] = current
             self.time = now
             if columns.watched:
                 self.capture.append(
@@ -322,10 +329,17 @@ class TransientEngine:
                     name: vectors[c].contents.creal for name, c in columns.every.items()
                 }
                 if columns.lights and now > self._light_from:
-                    seconds = now - self._light_from
+                    # A busy computer simulates little between two looks: a pulse or two of PWM,
+                    # and part of another. So the mean is over several looks, or it would flicker.
+                    looks = self._light_looks
+                    looks.append((now - self._light_from, self._light_sums))
+                    seconds = sum(look[0] for look in looks)
+                    window = LIGHT_WINDOW * min(self.speed, 1.0)
+                    while seconds - looks[0][0] >= window:
+                        seconds -= looks.popleft()[0]
                     self._light_means = {
-                        i: total / seconds
-                        for (i, _), total in zip(columns.lights, self._light_sums)
+                        i: sum(look[1][k] for look in looks) / seconds
+                        for k, (i, _) in enumerate(columns.lights)
                     }
                     self._light_sums = [0.0] * len(columns.lights)
                     self._light_from = now

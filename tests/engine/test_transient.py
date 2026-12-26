@@ -1,6 +1,8 @@
 """Running circuits over time with ngspice in the background, against real time."""
 
+import math
 import time
+from types import SimpleNamespace
 
 import pytest
 from support.circuits import part
@@ -161,6 +163,30 @@ def test_speed_changes_without_restarting(engine):
     run_for(engine, 0.8)
     assert engine.time > before  # carried on rather than starting again
     assert engine.rate() == pytest.approx(0.25, rel=0.3)
+
+
+def test_a_dimmed_light_is_steady_however_often_it_is_looked_at():
+    """Pulses of 6 mA for 0.8 ms of every 2 ms, after which the current flips between + and - at
+    each step, as ngspice's can, looked at every 3.1 ms, as on a busy computer."""
+    led = part(
+        "D1", "", {"Role": "led", "Vf": "2", "Color": "white"}, ("1", "K", "GND"), ("2", "A", "IN")
+    )
+    engine = TransientEngine(model.build([sine_source(), led]), speed=math.inf)
+    vectors = [SimpleNamespace(contents=SimpleNamespace(creal=0.0)) for _ in range(2)]
+    light = engine._index["uuid-D1"]
+    engine._columns = SimpleNamespace(time=0, every={}, chips={}, watched=[], lights=[(light, 1)])
+    engine._light_sums, engine._light_last = [0.0], [0.0]
+    seen = []
+    for step in range(1, 4000):
+        vectors[0].contents.creal = step * 1e-4
+        vectors[1].contents.creal = 6e-3 if step % 20 < 8 else 2.5e-3 * (-1) ** step
+        if step % 31 == 0:
+            engine._want.set()
+        engine._receive(SimpleNamespace(vecsa=vectors))
+        if step % 31 == 0 and step > 600:
+            seen.append(engine._light_means[light])
+    assert engine._failure is None
+    assert min(seen) > 0.95 * 2.4e-3 and max(seen) < 1.05 * 2.4e-3
 
 
 def test_a_flickering_light_is_as_bright_as_its_mean_current():
