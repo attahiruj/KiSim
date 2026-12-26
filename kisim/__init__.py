@@ -17,4 +17,4 @@ Packages, from the bottom up. Each one only imports those above it in this list:
   which KiCad runs, only call these.
 """
 
-__version__ = "0.3.6"
+__version__ = "0.3.7"
